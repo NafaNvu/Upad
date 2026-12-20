@@ -24,36 +24,41 @@ class NetSender(private val onStatus: (String) -> Unit) {
     private var out: OutputStream? = null
     @Volatile private var connected = false
 
-    /** Sambung ke receiver di PC. PIN 6 digit ditampilkan oleh receiver.py di PC. */
-    fun connect(host: String, port: Int, pin: String) {
+    /** Sambung ke PC. Coba tiap alamat di [hosts] berurutan; PIN 6 digit dari layar PC / QR. */
+    fun connect(hosts: List<String>, port: Int, pin: String) {
         exec.execute {
             closeNow()
-            onStatus("Net: menyambung ke $host:$port...")
-            var s: Socket? = null
-            try {
-                s = Socket()
-                s.tcpNoDelay = true
-                s.connect(InetSocketAddress(host, port), 4000)
-                s.soTimeout = 4000
-                val o = s.getOutputStream()
-                o.write(("NP1" + pin).toByteArray(Charsets.US_ASCII))
-                o.flush()
-                val ans = s.getInputStream().read()
-                if (ans != 1) {
-                    s.close()
-                    onStatus(if (ans == 2) "Net: terlalu banyak salah, tunggu 1 menit" else "Net: PIN salah")
+            var lastErr = ""
+            for (host in hosts) {
+                onStatus("Net: menyambung ke $host:$port...")
+                var s: Socket? = null
+                try {
+                    s = Socket()
+                    s.tcpNoDelay = true
+                    s.connect(InetSocketAddress(host, port), 3000)
+                    s.soTimeout = 4000
+                    val o = s.getOutputStream()
+                    o.write(("NP1" + pin).toByteArray(Charsets.US_ASCII))
+                    o.flush()
+                    val ans = s.getInputStream().read()
+                    if (ans != 1) {
+                        s.close()
+                        onStatus(if (ans == 2) "Net: terlalu banyak salah, tunggu 1 menit" else "Net: PIN salah / QR kedaluwarsa, pindai ulang")
+                        return@execute
+                    }
+                    s.soTimeout = 0
+                    socket = s
+                    out = o
+                    connected = true
+                    onStatus("Net: terhubung ke $host")
                     return@execute
+                } catch (e: Exception) {
+                    try { s?.close() } catch (_: Exception) {}
+                    lastErr = host + ": " + (e.message ?: e.javaClass.simpleName)
                 }
-                s.soTimeout = 0
-                socket = s
-                out = o
-                connected = true
-                onStatus("Net: terhubung ke $host")
-            } catch (e: Exception) {
-                connected = false
-                try { s?.close() } catch (_: Exception) {}
-                onStatus("Net: gagal (" + (e.message ?: e.javaClass.simpleName) + ")")
             }
+            connected = false
+            onStatus("Net: gagal ($lastErr). Cek Wi-Fi sama & izinkan NekoPad PC di firewall")
         }
     }
 

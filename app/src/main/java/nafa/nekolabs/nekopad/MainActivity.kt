@@ -21,6 +21,7 @@ import android.widget.ScrollView
 import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
+import com.google.zxing.integration.android.IntentIntegrator
 
 class MainActivity : Activity() {
 
@@ -89,6 +90,32 @@ class MainActivity : Activity() {
             }
         }
         then()
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        val res = IntentIntegrator.parseActivityResult(requestCode, resultCode, data)
+        if (res != null) {
+            val txt = res.contents
+            if (txt != null) handleQr(txt)
+            return
+        }
+        super.onActivityResult(requestCode, resultCode, data)
+    }
+
+    private fun handleQr(txt: String) {
+        // nekopad://v1?h=ip1,ip2&p=26760&pin=123456
+        try {
+            val u = android.net.Uri.parse(txt)
+            if (u.scheme != "nekopad") throw IllegalArgumentException()
+            val hosts = (u.getQueryParameter("h") ?: "").split(",").map { it.trim() }.filter { it.isNotEmpty() }
+            val port = u.getQueryParameter("p")?.toIntOrNull() ?: 26760
+            val pin = u.getQueryParameter("pin") ?: ""
+            if (hosts.isEmpty() || pin.length != 6) throw IllegalArgumentException()
+            prefs.edit().putString("host", hosts[0]).putString("port", port.toString()).apply()
+            net.connect(hosts, port, pin)
+        } catch (e: Exception) {
+            Toast.makeText(this, "QR bukan dari NekoPad PC", Toast.LENGTH_LONG).show()
+        }
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
@@ -173,7 +200,18 @@ class MainActivity : Activity() {
 
         // wifi / kabel
         root.addView(label("Wi-Fi / Kabel USB (ke PC)", 16f, true))
-        root.addView(label("1. Di PC jalankan pc/receiver.py, catat PIN 6 digit yang muncul.\n2. Wi-Fi: HP dan PC harus di jaringan yang sama, tap Cari PC lalu masukkan PIN.\n3. Kabel: USB debugging aktif, jalankan di PC: adb reverse tcp:26760 tcp:26760, isi host 127.0.0.1 dan PIN.", 12f))
+        root.addView(Button(this).apply {
+            text = "Pindai QR dari NekoPad PC"
+            setOnClickListener {
+                IntentIntegrator(this@MainActivity)
+                    .setDesiredBarcodeFormats(IntentIntegrator.QR_CODE)
+                    .setPrompt("Arahkan ke QR di program NekoPad PC")
+                    .setBeepEnabled(false)
+                    .setOrientationLocked(false)
+                    .initiateScan()
+            }
+        })
+        root.addView(label("Cara mudah: buka NekoPad PC di komputer, lalu tap Pindai QR (HP dan PC satu Wi-Fi).\nManual: isi IP dan PIN dari layar NekoPad PC. Kabel USB: jalankan adb reverse tcp:26760 tcp:26760, host 127.0.0.1.", 12f))
         val host = EditText(this).apply {
             hint = "Host / IP PC"
             setText(prefs.getString("host", ""))
@@ -224,7 +262,7 @@ class MainActivity : Activity() {
                 if (h.isEmpty()) { Toast.makeText(this@MainActivity, "Isi host/IP PC", Toast.LENGTH_SHORT).show(); return@setOnClickListener }
                 if (code.length != 6) { Toast.makeText(this@MainActivity, "PIN harus 6 digit", Toast.LENGTH_SHORT).show(); return@setOnClickListener }
                 prefs.edit().putString("host", h).putString("port", p.toString()).apply()
-                net.connect(h, p, code)
+                net.connect(listOf(h), p, code)
             }
         })
         root.addView(Button(this).apply {
