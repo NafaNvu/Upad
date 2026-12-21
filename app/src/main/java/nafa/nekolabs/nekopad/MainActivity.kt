@@ -87,7 +87,7 @@ class MainActivity : Activity() {
         handleLink(intent)
     }
 
-    /** Tautan nekopad://... (dari NekoPad PC lewat USB / adb). */
+    /** Tautan nekopad://... (dari Upad PC lewat USB / adb). */
     private fun handleLink(i: Intent?) {
         val d = i?.data ?: return
         if (d.scheme != "nekopad") return
@@ -327,7 +327,7 @@ class MainActivity : Activity() {
             prefs.edit().putString("host", hosts[0]).putString("port", port.toString()).apply()
             net.connect(hosts, port, pin)
         } catch (e: Exception) {
-            Toast.makeText(this, "QR bukan dari NekoPad PC", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "QR bukan dari Upad PC", Toast.LENGTH_LONG).show()
         }
     }
 
@@ -385,7 +385,7 @@ class MainActivity : Activity() {
             setOnClickListener { menuDialog?.dismiss(); startActivity(Intent(this@MainActivity, HostActivity::class.java)) }
         })
 
-        val vis = CheckBox(this).apply { text = "Tampilkan HP ini ke NekoPad PC (deteksi otomatis)"; isChecked = prefs.getBoolean("visible", true) }
+        val vis = CheckBox(this).apply { text = "Tampilkan HP ini ke Upad PC (deteksi otomatis)"; isChecked = prefs.getBoolean("visible", true) }
         vis.setOnCheckedChangeListener { _, on ->
             prefs.edit().putBoolean("visible", on).apply()
             if (on) startPcLink() else stopPcLink()
@@ -394,7 +394,7 @@ class MainActivity : Activity() {
 
         // bluetooth
         root.addView(label("Bluetooth", 16f, true))
-        root.addView(label("HP jadi gamepad Bluetooth. Aktifkan, buat terlihat, lalu pasangkan dari PC/HP/TV tujuan (cari \"NekoPad\" atau nama HP ini).", 12f))
+        root.addView(label("HP jadi gamepad Bluetooth. Aktifkan, buat terlihat, lalu pasangkan dari PC/HP/TV tujuan (cari \"Upad\" atau nama HP ini).", 12f))
         root.addView(Button(this).apply {
             text = "1. Aktifkan Bluetooth HID"
             setOnClickListener { withBtPerms { hid.start() } }
@@ -431,17 +431,17 @@ class MainActivity : Activity() {
         // wifi / kabel
         root.addView(label("Wi-Fi / Kabel USB (ke PC)", 16f, true))
         root.addView(Button(this).apply {
-            text = "Pindai QR dari NekoPad PC"
+            text = "Pindai QR dari Upad PC"
             setOnClickListener {
                 IntentIntegrator(this@MainActivity)
                     .setDesiredBarcodeFormats(IntentIntegrator.QR_CODE)
-                    .setPrompt("Arahkan ke QR di program NekoPad PC")
+                    .setPrompt("Arahkan ke QR di program Upad PC")
                     .setBeepEnabled(false)
                     .setOrientationLocked(false)
                     .initiateScan()
             }
         })
-        root.addView(label("Cara mudah: buka NekoPad PC di komputer, lalu pilih HP ini di daftar PC (deteksi otomatis) atau tap Pindai QR (HP dan PC satu Wi-Fi). Sampai 4 HP bisa nyambung ke 1 PC.\nManual: isi IP dan PIN dari layar NekoPad PC. Kabel USB: jalankan adb reverse tcp:26760 tcp:26760, host 127.0.0.1.", 12f))
+        root.addView(label("Cara mudah: buka Upad PC di komputer, lalu pilih HP ini di daftar PC (deteksi otomatis) atau tap Pindai QR (HP dan PC satu Wi-Fi). Sampai 4 HP bisa nyambung ke 1 PC.\nManual: isi IP dan PIN dari layar Upad PC. Kabel USB: jalankan adb reverse tcp:26760 tcp:26760, host 127.0.0.1.", 12f))
         val host = EditText(this).apply {
             hint = "Host / IP PC"
             setText(prefs.getString("host", ""))

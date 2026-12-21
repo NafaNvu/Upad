@@ -11,5 +11,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "NekoPad"
+rootProject.name = "Upad"
 include(":app")

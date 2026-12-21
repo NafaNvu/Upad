@@ -66,7 +66,7 @@ class NetSender(private val onStatus: (String) -> Unit) {
                 }
             }
             connected = false
-            onStatus("Net: gagal ($lastErr). Cek Wi-Fi sama & izinkan NekoPad PC di firewall")
+            onStatus("Net: gagal ($lastErr). Cek Wi-Fi sama & izinkan Upad PC di firewall")
         }
     }
 

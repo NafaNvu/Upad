@@ -8,7 +8,7 @@ import java.net.InetAddress
 import java.net.InetSocketAddress
 
 /**
- * Deteksi otomatis dengan NekoPad PC di jaringan yang sama.
+ * Deteksi otomatis dengan Upad PC di jaringan yang sama.
  * HP mengumumkan diri (UDP broadcast 26763); PC yang menekan "Sambungkan" mengirim permintaan ke port 26764.
  */
 class PcLink(

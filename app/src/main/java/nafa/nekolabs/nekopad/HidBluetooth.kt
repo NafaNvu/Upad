@@ -48,7 +48,7 @@ class HidBluetooth(private val ctx: Context, private val onStatus: (String) -> U
                 val h = proxy as BluetoothHidDevice
                 hid = h
                 val sdp = BluetoothHidDeviceAppSdpSettings(
-                    "NekoPad", "Gamepad virtual", "NekoLabs", 0x08.toByte(), DESCRIPTOR
+                    "Upad", "Gamepad virtual", "NekoLabs", 0x08.toByte(), DESCRIPTOR
                 )
                 val ok = h.registerApp(sdp, null, null, ctx.mainExecutor, callback)
                 if (!ok) onStatus("BT: gagal mendaftar (HP/ROM mungkin tidak mendukung HID device)")

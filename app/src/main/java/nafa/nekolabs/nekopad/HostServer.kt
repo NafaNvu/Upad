@@ -9,7 +9,7 @@ import java.net.Socket
 import java.security.SecureRandom
 import java.util.concurrent.ConcurrentHashMap
 
-/** Penerima di HP "host": sama seperti NekoPad PC, sampai 4 HP controller. */
+/** Penerima di HP "host": sama seperti Upad PC, sampai 4 HP controller. */
 class HostServer(
     private val hostName: String,
     val hostId: String,

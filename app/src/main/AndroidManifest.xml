@@ -22,7 +22,7 @@
         android:allowBackup="true"
         android:extractNativeLibs="true"
         android:icon="@drawable/ic_launcher"
-        android:label="NekoPad"
+        android:label="Upad"
         android:usesCleartextTraffic="true"
         android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen">
         <activity
@@ -45,7 +45,7 @@
         <activity
             android:name=".HostActivity"
             android:exported="true"
-            android:label="NekoPad Host">
+            android:label="Upad Host">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -64,7 +64,7 @@
         <service
             android:name=".NekoAccessService"
             android:exported="true"
-            android:label="NekoPad Host"
+            android:label="Upad Host"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
             <intent-filter>
                 <action android:name="android.accessibilityservice.AccessibilityService" />

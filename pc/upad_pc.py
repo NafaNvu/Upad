@@ -1,6 +1,6 @@
 """
-NekoPad untuk PC (Windows): terima input dari app NekoPad di HP dan jadikan gamepad Xbox 360 virtual.
-Buka program, lalu pindai QR yang muncul dari app NekoPad di HP (satu Wi-Fi, atau kabel USB + adb reverse).
+Upad untuk PC (Windows): terima input dari app Upad di HP dan jadikan gamepad Xbox 360 virtual.
+Buka program, lalu pindai QR yang muncul dari app Upad di HP (satu Wi-Fi, atau kabel USB + adb reverse).
 Perlu driver ViGEmBus (program menawarkan pemasangan otomatis jika belum ada).
 """
 import ctypes
@@ -59,7 +59,7 @@ def local_ips():
 
 def pc_id():
     """ID tetap untuk PC ini, supaya HP bisa mengingat izin 'selalu izinkan'."""
-    base = os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~"), "NekoPad")
+    base = os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~"), "Upad")
     path = os.path.join(base, "id.txt")
     try:
         with open(path) as f:
@@ -134,7 +134,7 @@ def adb_devices():
 
 
 class UsbManager(threading.Thread):
-    """Tiap HP yang dicolok (USB debugging aktif): adb reverse + buka NekoPad dan sambung otomatis."""
+    """Tiap HP yang dicolok (USB debugging aktif): adb reverse + buka Upad dan sambung otomatis."""
 
     def __init__(self, server, events):
         super().__init__(daemon=True)
@@ -165,7 +165,7 @@ class UsbManager(threading.Thread):
                 run_adb(["-s", d, "reverse", f"tcp:{PORT}", f"tcp:{PORT}"])
                 uri = f"nekopad://v1?h=127.0.0.1&p={PORT}&pin={self.server.pin}"
                 run_adb(["-s", d, "shell", "am", "start", "-a", "android.intent.action.VIEW",
-                         "-d", f"'{uri}'", "-n", "nafa.nekolabs.nekopad/.MainActivity"])
+                         "-d", f"'{uri}'", "-n", "nafa.nekolabs.Upadwasnekopad/nafa.nekolabs.nekopad.MainActivity"])
                 self.events.put(("status", f"USB: HP {d} disiapkan, buka/izinkan di HP"))
 
 
@@ -217,7 +217,7 @@ class Server:
                 time.sleep(0.5)
 
     def phone_loop(self):
-        """Dengarkan pengumuman HP NekoPad di jaringan (deteksi otomatis)."""
+        """Dengarkan pengumuman HP Upad di jaringan (deteksi otomatis)."""
         try:
             u = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
             u.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -283,7 +283,7 @@ class Server:
             srv.bind(("0.0.0.0", PORT))
             srv.listen(8)
         except OSError as e:
-            self.events.put(("error", f"Port {PORT} tidak bisa dipakai: {e}. Tutup NekoPad lain yang masih jalan."))
+            self.events.put(("error", f"Port {PORT} tidak bisa dipakai: {e}. Tutup Upad lain yang masih jalan."))
             return
         while True:
             try:
@@ -474,7 +474,7 @@ class Server:
 class App:
     def __init__(self, root):
         self.root = root
-        root.title("NekoPad PC")
+        root.title("Upad PC")
         root.configure(bg="#1b1c1f")
         root.resizable(False, False)
         self.events = queue.Queue()
@@ -484,8 +484,8 @@ class App:
         self.next_driver_check = 0.0
         self.qr_img = None
 
-        tk.Label(root, text="NekoPad PC", font=("Segoe UI", 18, "bold"), fg="#e8e8ec", bg="#1b1c1f").pack(pady=(14, 0))
-        tk.Label(root, text="Buka app NekoPad di HP, tap menu lalu \"Pindai QR\" (maks 4 HP)",
+        tk.Label(root, text="Upad PC", font=("Segoe UI", 18, "bold"), fg="#e8e8ec", bg="#1b1c1f").pack(pady=(14, 0))
+        tk.Label(root, text="Buka app Upad di HP, tap menu lalu \"Pindai QR\" (maks 4 HP)",
                  font=("Segoe UI", 10), fg="#9a9ca6", bg="#1b1c1f").pack()
         self.canvas = tk.Canvas(root, width=300, height=300, bg="white", highlightthickness=0)
         self.canvas.pack(padx=24, pady=12)
@@ -612,12 +612,12 @@ class App:
         self.ready = ok
         if ok:
             self.drv_btn.config(state="disabled")
-            self.set_status("Siap. Menunggu HP... pindai QR dari app NekoPad", "#6cc070")
+            self.set_status("Siap. Menunggu HP... pindai QR dari app Upad", "#6cc070")
             return
         self.drv_btn.config(state="normal")
         if first:
             self.set_status("Driver ViGEmBus belum terpasang.", "#e0626c")
-            if messagebox.askyesno("NekoPad PC", "Driver gamepad virtual (ViGEmBus) belum terpasang.\nPasang sekarang?"):
+            if messagebox.askyesno("Upad PC", "Driver gamepad virtual (ViGEmBus) belum terpasang.\nPasang sekarang?"):
                 self.install_driver()
         elif time.time() > self.wait_driver_until:
             self.set_status("Driver belum terdeteksi: " + (err or ""), "#e0626c")

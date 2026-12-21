@@ -8,7 +8,7 @@ android {
     compileSdk = 34
 
     defaultConfig {
-        applicationId = "nafa.nekolabs.nekopad"
+        applicationId = "nafa.nekolabs.Upadwasnekopad"
         minSdk = 28
         targetSdk = 34
         versionCode = 2

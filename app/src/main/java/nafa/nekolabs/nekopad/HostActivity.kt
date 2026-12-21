@@ -27,7 +27,7 @@ import android.widget.Toast
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
 
-/** NekoPad Host: HP ini menerima input dari HP lain (sampai 4), mirip NekoPad PC. */
+/** Upad Host: HP ini menerima input dari HP lain (sampai 4), mirip Upad PC. */
 class HostActivity : Activity() {
 
     private val ui = Handler(Looper.getMainLooper())
@@ -62,9 +62,9 @@ class HostActivity : Activity() {
             setPadding(dp(20), dp(36), dp(20), dp(20))
             gravity = Gravity.CENTER_HORIZONTAL
         }
-        root.addView(TextView(this).apply { text = "NekoPad Host"; textSize = 22f; gravity = Gravity.CENTER })
+        root.addView(TextView(this).apply { text = "Upad Host"; textSize = 22f; gravity = Gravity.CENTER })
         root.addView(TextView(this).apply {
-            text = "HP ini menerima input dari HP lain (sampai 4). Di HP controller: NekoPad, tap menu lalu Pindai QR ini, atau pilih HP ini dari deteksi otomatis."
+            text = "HP ini menerima input dari HP lain (sampai 4). Di HP controller: Upad, tap menu lalu Pindai QR ini, atau pilih HP ini dari deteksi otomatis."
             textSize = 12f; gravity = Gravity.CENTER; setPadding(0, dp(6), 0, dp(6))
         })
         qr = ImageView(this)
@@ -90,10 +90,10 @@ class HostActivity : Activity() {
         root.addView(rg)
 
         root.addView(Button(this).apply {
-            text = "Aktifkan Aksesibilitas NekoPad"
+            text = "Aktifkan Aksesibilitas Upad"
             setOnClickListener {
                 startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-                Toast.makeText(this@HostActivity, "Pilih NekoPad lalu aktifkan", Toast.LENGTH_LONG).show()
+                Toast.makeText(this@HostActivity, "Pilih Upad lalu aktifkan", Toast.LENGTH_LONG).show()
             }
         })
         val slotSp = Spinner(this)
@@ -183,7 +183,7 @@ class HostActivity : Activity() {
             lastPhones = sig
             phoneBox.removeAllViews()
             if (phones.isEmpty()) {
-                phoneBox.addView(TextView(this).apply { text = "(belum ada, buka NekoPad di HP controller, satu Wi-Fi)"; textSize = 12f })
+                phoneBox.addView(TextView(this).apply { text = "(belum ada, buka Upad di HP controller, satu Wi-Fi)"; textSize = 12f })
             }
             for ((ip, name, no) in phones) {
                 phoneBox.addView(Button(this).apply {

@@ -35,9 +35,9 @@ class HostService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        nm.createNotificationChannel(NotificationChannel("host", "NekoPad Host", NotificationManager.IMPORTANCE_LOW))
+        nm.createNotificationChannel(NotificationChannel("host", "Upad Host", NotificationManager.IMPORTANCE_LOW))
         val n = Notification.Builder(this, "host")
-            .setContentTitle("NekoPad Host aktif")
+            .setContentTitle("Upad Host aktif")
             .setContentText("Menerima input dari HP controller")
             .setSmallIcon(R.drawable.ic_launcher)
             .setOngoing(true)
