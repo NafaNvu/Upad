@@ -1,0 +1,3 @@
+-keep class nafa.nekolabs.nekopad.** { *; }
+-dontwarn com.google.zxing.**
+-dontwarn javax.annotation.**

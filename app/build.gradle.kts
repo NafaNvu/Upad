@@ -11,8 +11,31 @@ android {
         applicationId = "nafa.nekolabs.nekopad"
         minSdk = 28
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1"
+    }
+
+    signingConfigs {
+        create("release") {
+            val ks = System.getenv("KEYSTORE_FILE")
+            if (ks != null && file(ks).exists()) {
+                storeFile = file(ks)
+                storePassword = System.getenv("KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("KEY_ALIAS")
+                keyPassword = System.getenv("KEY_PASSWORD")
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            // Tanpa keystore sendiri, rilis ditandatangani kunci debug supaya tetap bisa dipasang.
+            signingConfig = if (System.getenv("KEYSTORE_FILE") != null) signingConfigs.getByName("release")
+                            else signingConfigs.getByName("debug")
+        }
     }
 
     compileOptions {
