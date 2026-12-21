@@ -1,6 +1,6 @@
 package nafa.nekolabs.nekopad
 
-enum class Arrange { PS, XBOX, DIGITAL }
+enum class Arrange { PS, XBOX, DIGITAL, CUSTOM }
 
 object Glyph {
     const val CROSS = "@cross"
@@ -65,6 +65,9 @@ object Skins {
             listOf(0xFFE0B83A.toInt(), 0xFFB84040.toInt(), 0xFF4C9A55.toInt(), 0xFF4468B5.toInt()), same(white),
             "L", "R", null, null, "SELECT", "START", null, null),
         Skin("Generic", Arrange.XBOX, 0xFF16171B.toInt(), 0xFF33353C.toInt(), lightInk,
+            listOf("A", "B", "X", "Y"), same(0xFF444750.toInt()), same(lightInk),
+            "L1", "R1", "L2", "R2", "SELECT", "START", "HOME", null),
+        Skin("Custom (atur sendiri)", Arrange.CUSTOM, 0xFF16171B.toInt(), 0xFF33353C.toInt(), lightInk,
             listOf("A", "B", "X", "Y"), same(0xFF444750.toInt()), same(lightInk),
             "L1", "R1", "L2", "R2", "SELECT", "START", "HOME", null)
     )

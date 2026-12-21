@@ -27,6 +27,8 @@ except Exception as e:  # noqa: BLE001
 PORT = 26760
 DISCOVERY_PORT = 26761
 CONTROL_PORT = 26762
+PHONE_ANNOUNCE_PORT = 26763
+PHONE_LISTEN_PORT = 26764
 MAX_PLAYERS = 4
 INSTALLER = "ViGEmBus_Setup_1.22.0.exe"
 FRAME = 9
@@ -95,6 +97,7 @@ class Server:
         self.slots = [Slot() for _ in range(MAX_PLAYERS)]
         self.alloc_lock = threading.Lock()
         self.fails = {}
+        self.phones = {}  # ip -> (nama, waktu terakhir terlihat)
 
     @staticmethod
     def new_pin():
@@ -104,6 +107,7 @@ class Server:
         threading.Thread(target=self.tcp_loop, daemon=True).start()
         threading.Thread(target=self.discovery_loop, daemon=True).start()
         threading.Thread(target=self.control_loop, daemon=True).start()
+        threading.Thread(target=self.phone_loop, daemon=True).start()
 
     # ---- jaringan ----
     def control_loop(self):
@@ -122,6 +126,43 @@ class Server:
                 self.events.put(("show", None))
             except OSError:
                 time.sleep(0.5)
+
+    def phone_loop(self):
+        """Dengarkan pengumuman HP NekoPad di jaringan (deteksi otomatis)."""
+        try:
+            u = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            u.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            u.bind(("0.0.0.0", PHONE_ANNOUNCE_PORT))
+        except OSError:
+            return
+        while True:
+            try:
+                data, addr = u.recvfrom(256)
+                t = data.decode("utf-8", "ignore")
+                if t.startswith("NEKOPAD-PHONE|"):
+                    self.phones[addr[0]] = (t.split("|", 1)[1][:30], time.time())
+            except OSError:
+                time.sleep(0.5)
+
+    def request_phone(self, ip):
+        """Minta HP menyambung ke PC ini; HP menampilkan konfirmasi."""
+        msg = f"NEKOPAD-CONNECT|{self.pin}|{PORT}|{socket.gethostname()[:30]}".replace("\n", " ")
+        u = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            u.sendto(msg.encode("utf-8"), (ip, PHONE_LISTEN_PORT))
+        finally:
+            u.close()
+
+    def phone_list(self):
+        now = time.time()
+        connected = {s.ip for s in self.slots if s.conn is not None}
+        out = []
+        for ip, (name, seen) in list(self.phones.items()):
+            if now - seen > 7:
+                self.phones.pop(ip, None)
+                continue
+            out.append((ip, name, ip in connected))
+        return sorted(out)
 
     def discovery_loop(self):
         try:
@@ -338,6 +379,13 @@ class App:
         self.canvas.pack(padx=24, pady=12)
         self.info = tk.Label(root, text="", font=("Consolas", 10), fg="#e8e8ec", bg="#1b1c1f", justify="center")
         self.info.pack()
+        tk.Label(root, text="HP terdeteksi di jaringan (pilih lalu Sambungkan)", font=("Segoe UI", 9),
+                 fg="#9a9ca6", bg="#1b1c1f").pack(pady=(10, 0))
+        self.phone_box = tk.Listbox(root, height=4, width=40, font=("Segoe UI", 10), activestyle="none",
+                                    exportselection=False)
+        self.phone_box.pack()
+        self.phone_ips = []
+        tk.Button(root, text="Sambungkan HP terpilih", command=self.connect_selected).pack(pady=4)
         self.slot_labels = []
         for _ in range(MAX_PLAYERS):
             lb = tk.Label(root, text="", font=("Segoe UI", 10), fg="#e8e8ec", bg="#1b1c1f", anchor="w", width=34)
@@ -378,6 +426,33 @@ class App:
         off = (300 - size) // 2
         self.canvas.create_image(off, off, anchor="nw", image=img)
         self.info.config(text=f"PIN {self.server.pin}   Port {PORT}\nIP: {', '.join(ips) or '(tidak ada jaringan)'}")
+
+    def connect_selected(self):
+        sel = self.phone_box.curselection()
+        if not sel or sel[0] >= len(self.phone_ips):
+            self.set_status("Pilih HP dulu di daftar", "#d7b332")
+            return
+        ip = self.phone_ips[sel[0]]
+        try:
+            self.server.request_phone(ip)
+            self.set_status(f"Permintaan dikirim ke {ip}. Tap Izinkan di HP.", "#d7b332")
+        except OSError as e:
+            self.set_status(f"Gagal mengirim: {e}", "#e0626c")
+
+    def refresh_phones(self):
+        phones = self.server.phone_list()
+        ips = [p[0] for p in phones]
+        texts = [f"{n} ({ip})" + ("  [terhubung]" if c else "") for ip, n, c in phones]
+        cur = self.phone_box.get(0, "end")
+        if tuple(texts) != tuple(cur):
+            sel = self.phone_box.curselection()
+            keep = self.phone_ips[sel[0]] if sel and sel[0] < len(self.phone_ips) else None
+            self.phone_box.delete(0, "end")
+            for t in texts:
+                self.phone_box.insert("end", t)
+            if keep in ips:
+                self.phone_box.selection_set(ips.index(keep))
+        self.phone_ips = ips
 
     def renew(self):
         self.server.pin = Server.new_pin()
@@ -431,6 +506,7 @@ class App:
                     self.set_status(val, "#d7b332")
         except queue.Empty:
             pass
+        self.refresh_phones()
         for lb, t in zip(self.slot_labels, self.server.slot_text()):
             if lb.cget("text") != t:
                 lb.config(text=t)
