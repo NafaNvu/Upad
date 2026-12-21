@@ -380,6 +380,11 @@ class MainActivity : Activity() {
             setOnClickListener { menuDialog?.dismiss(); enterEdit() }
         })
 
+        root.addView(Button(this).apply {
+            text = "Mode Host (HP ini menerima dari HP lain)"
+            setOnClickListener { menuDialog?.dismiss(); startActivity(Intent(this@MainActivity, HostActivity::class.java)) }
+        })
+
         val vis = CheckBox(this).apply { text = "Tampilkan HP ini ke NekoPad PC (deteksi otomatis)"; isChecked = prefs.getBoolean("visible", true) }
         vis.setOnCheckedChangeListener { _, on ->
             prefs.edit().putBoolean("visible", on).apply()
