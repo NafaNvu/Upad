@@ -9,6 +9,7 @@ import os
 import queue
 import secrets
 import socket
+import subprocess
 import sys
 import threading
 import time
@@ -82,11 +83,77 @@ def run_installer():
     return r > 32
 
 
+def adb_path():
+    p = resource_path(os.path.join("adb", "adb.exe"))
+    return p if os.path.exists(p) else None
+
+
+def run_adb(args, timeout=8):
+    exe = adb_path()
+    if not exe:
+        return None
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    try:
+        r = subprocess.run([exe] + args, capture_output=True, text=True, timeout=timeout, creationflags=flags)
+        return r.stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def adb_devices():
+    out = run_adb(["devices"])
+    if out is None:
+        return None
+    res = []
+    for line in out.splitlines()[1:]:
+        parts = line.split()
+        if len(parts) >= 2 and parts[1] == "device":
+            res.append(parts[0])
+    return res
+
+
+class UsbManager(threading.Thread):
+    """Tiap HP yang dicolok (USB debugging aktif): adb reverse + buka NekoPad dan sambung otomatis."""
+
+    def __init__(self, server, events):
+        super().__init__(daemon=True)
+        self.server = server
+        self.events = events
+        self.enabled = True
+        self.seen = set()
+        self.reset_flag = False
+
+    def run(self):
+        while True:
+            time.sleep(3)
+            if not self.enabled or adb_path() is None:
+                continue
+            if self.reset_flag:
+                self.seen.clear()
+                self.reset_flag = False
+            devs = adb_devices()
+            if devs is None:
+                continue
+            for d in list(self.seen):
+                if d not in devs:
+                    self.seen.discard(d)
+            for d in devs:
+                if d in self.seen:
+                    continue
+                self.seen.add(d)
+                run_adb(["-s", d, "reverse", f"tcp:{PORT}", f"tcp:{PORT}"])
+                uri = f"nekopad://v1?h=127.0.0.1&p={PORT}&pin={self.server.pin}"
+                run_adb(["-s", d, "shell", "am", "start", "-a", "android.intent.action.VIEW",
+                         "-d", f"'{uri}'", "-n", "nafa.nekolabs.nekopad/.MainActivity"])
+                self.events.put(("status", f"USB: HP {d} disiapkan, buka/izinkan di HP"))
+
+
 class Slot:
     def __init__(self):
         self.pad = None
         self.conn = None
         self.ip = None
+        self.dev = None
         self.lock = threading.Lock()
 
 
@@ -196,29 +263,43 @@ class Server:
                 continue
             threading.Thread(target=self.handle, args=(conn, addr[0]), daemon=True).start()
 
+    @staticmethod
+    def read_exact(conn, n):
+        buf = b""
+        while len(buf) < n:
+            chunk = conn.recv(n - len(buf))
+            if not chunk:
+                raise OSError("closed")
+            buf += chunk
+        return buf
+
     def check_pin(self, conn, ip):
-        """Return 'ok' | 'bad' | 'locked' | 'drop'."""
+        """Return (hasil, id_perangkat). hasil: 'ok' | 'bad' | 'locked' | 'drop'."""
         count, until = self.fails.get(ip, (0, 0.0))
         if count >= MAX_FAILS and time.time() < until:
-            return "locked"
+            return "locked", ip
         conn.settimeout(5)
-        buf = b""
-        while len(buf) < 9:
-            chunk = conn.recv(9 - len(buf))
-            if not chunk:
-                return "drop"
-            buf += chunk
+        try:
+            head = self.read_exact(conn, 9)
+            dev = ip
+            if head[:3] == b"NP2":
+                n = self.read_exact(conn, 1)[0]
+                if n > 40:
+                    return "drop", ip
+                dev = self.read_exact(conn, n).decode("ascii", "ignore") if n else ip
+        except OSError:
+            return "drop", ip
         conn.settimeout(None)
-        if hmac.compare_digest(buf, b"NP1" + self.pin.encode()):
+        if head[:2] == b"NP" and hmac.compare_digest(head[3:9], self.pin.encode()):
             self.fails.pop(ip, None)
-            return "ok"
+            return "ok", dev
         self.fails[ip] = (count + 1, time.time() + LOCK_SECONDS)
-        return "bad"
+        return "bad", dev
 
-    def take_slot(self, conn, ip):
-        """Cari slot: HP yang sama (IP sama) memakai slot lamanya, selain itu slot kosong pertama."""
+    def take_slot(self, conn, ip, dev):
+        """Cari slot: HP yang sama (ID perangkat sama) memakai slot lamanya, selain itu slot kosong pertama."""
         with self.alloc_lock:
-            idx = next((i for i, s in enumerate(self.slots) if s.conn is not None and s.ip == ip), None)
+            idx = next((i for i, s in enumerate(self.slots) if s.conn is not None and s.dev == dev), None)
             if idx is None:
                 idx = next((i for i, s in enumerate(self.slots) if s.conn is None), None)
             if idx is None:
@@ -233,6 +314,7 @@ class Server:
                         return None, "driver:" + (str(e) or e.__class__.__name__)
             slot.conn = conn
             slot.ip = ip
+            slot.dev = dev
         if old is not None:
             try:
                 old.close()
@@ -244,7 +326,7 @@ class Server:
         idx = None
         try:
             conn.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-            res = self.check_pin(conn, ip)
+            res, dev = self.check_pin(conn, ip)
             if res == "locked":
                 conn.sendall(b"\x02")
             elif res == "bad":
@@ -253,7 +335,7 @@ class Server:
             if res != "ok":
                 conn.close()
                 return
-            idx, err = self.take_slot(conn, ip)
+            idx, err = self.take_slot(conn, ip, dev)
             if idx is None:
                 if err == "full":
                     conn.sendall(b"\x03")
@@ -294,6 +376,7 @@ class Server:
                 if mine:
                     slot.conn = None
                     slot.ip = None
+                    slot.dev = None
             if mine:
                 with slot.lock:
                     pad, slot.pad = slot.pad, None
@@ -355,7 +438,7 @@ class Server:
     def slot_text(self):
         out = []
         for i, s in enumerate(self.slots):
-            out.append(f"Pemain {i + 1}: " + (f"terhubung ({s.ip})" if s.conn is not None else "kosong"))
+            out.append(f"Pemain {i + 1}: " + (f"terhubung ({'USB' if s.ip == '127.0.0.1' else s.ip})" if s.conn is not None else "kosong"))
         return out
 
 
@@ -400,9 +483,19 @@ class App:
         self.drv_btn = tk.Button(row, text="Pasang driver ViGEmBus", command=self.install_driver)
         self.drv_btn.pack(side="left", padx=4)
 
+        self.usb_var = tk.BooleanVar(value=True)
+        tk.Checkbutton(root, text="USB otomatis (colok kabel, USB debugging aktif)", variable=self.usb_var,
+                       command=self.toggle_usb, fg="#e8e8ec", bg="#1b1c1f", selectcolor="#33353c",
+                       activebackground="#1b1c1f", activeforeground="#e8e8ec").pack()
         self.server.start()
+        self.usb = UsbManager(self.server, self.events)
+        self.usb.start()
         self.refresh_qr()
         self.check_driver(first=True)
+        root.update_idletasks()
+        self.geo = f"{root.winfo_reqwidth()}x{root.winfo_reqheight()}"
+        root.geometry(self.geo)
+        root.bind("<Map>", self.on_map)
         self.poll()
 
     def refresh_qr(self):
@@ -426,6 +519,25 @@ class App:
         off = (300 - size) // 2
         self.canvas.create_image(off, off, anchor="nw", image=img)
         self.info.config(text=f"PIN {self.server.pin}   Port {PORT}\nIP: {', '.join(ips) or '(tidak ada jaringan)'}")
+
+    def toggle_usb(self):
+        self.usb.enabled = self.usb_var.get()
+        if self.usb.enabled:
+            self.usb.reset_flag = True
+
+    def on_map(self, event):
+        # Setelah minimize lalu dibuka lagi, jendela Tk bisa tampil kosong/ciut: paksa ukuran dan gambar ulang.
+        if event.widget is self.root:
+            self.root.after(40, self.fix_window)
+
+    def fix_window(self):
+        try:
+            self.root.geometry(self.geo)
+            self.root.update_idletasks()
+            self.refresh_qr()
+            self.root.update()
+        except tk.TclError:
+            pass
 
     def connect_selected(self):
         sel = self.phone_box.curselection()

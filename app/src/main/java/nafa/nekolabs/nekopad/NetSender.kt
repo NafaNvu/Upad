@@ -17,6 +17,7 @@ import java.util.concurrent.atomic.AtomicReference
  * atau USB tethering / Wi-Fi dengan IP PC.
  */
 class NetSender(private val onStatus: (String) -> Unit) {
+    @Volatile var devId: String = ""
     private val exec = Executors.newSingleThreadExecutor()
     private val pending = AtomicReference<ByteArray?>(null)
     private val scheduled = AtomicBoolean(false)
@@ -38,7 +39,8 @@ class NetSender(private val onStatus: (String) -> Unit) {
                     s.connect(InetSocketAddress(host, port), 3000)
                     s.soTimeout = 4000
                     val o = s.getOutputStream()
-                    o.write(("NP1" + pin).toByteArray(Charsets.US_ASCII))
+                    val idb = devId.toByteArray(Charsets.US_ASCII)
+                    o.write(("NP2" + pin).toByteArray(Charsets.US_ASCII) + byteArrayOf(idb.size.toByte()) + idb)
                     o.flush()
                     val ans = s.getInputStream().read()
                     if (ans != 1) {

@@ -66,12 +66,33 @@ class MainActivity : Activity() {
 
         hid = HidBluetooth(this) { s -> runOnUiThread { btStatus = s; refreshStatus() } }
         net = NetSender { s -> runOnUiThread { netStatus = s; refreshStatus() } }
+        var id = prefs.getString("devid", null)
+        if (id == null) {
+            id = java.util.UUID.randomUUID().toString().replace("-", "").take(16)
+            prefs.edit().putString("devid", id).apply()
+        }
+        net.devId = id
 
         pad.onReport = { r -> hid.send(r); net.send(r) }
         pad.onMenu = { showMenu() }
         refreshStatus()
         showLastCrash()
         if (prefs.getBoolean("visible", true)) startPcLink()
+        handleLink(intent)
+    }
+
+    override fun onNewIntent(intent: Intent?) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleLink(intent)
+    }
+
+    /** Tautan nekopad://... (dari NekoPad PC lewat USB / adb). */
+    private fun handleLink(i: Intent?) {
+        val d = i?.data ?: return
+        if (d.scheme != "nekopad") return
+        i.data = null
+        handleQr(d.toString(), true)
     }
 
     // ---------- deteksi PC otomatis ----------
@@ -268,7 +289,7 @@ class MainActivity : Activity() {
         super.onActivityResult(requestCode, resultCode, data)
     }
 
-    private fun handleQr(txt: String) {
+    private fun handleQr(txt: String, fromLink: Boolean = false) {
         // nekopad://v1?h=ip1,ip2&p=26760&pin=123456
         try {
             val u = android.net.Uri.parse(txt)
@@ -277,6 +298,18 @@ class MainActivity : Activity() {
             val port = u.getQueryParameter("p")?.toIntOrNull() ?: 26760
             val pin = u.getQueryParameter("pin") ?: ""
             if (hosts.isEmpty() || pin.length != 6) throw IllegalArgumentException()
+            if (fromLink && hosts.any { it != "127.0.0.1" }) {
+                if (asking) return
+                asking = true
+                AlertDialog.Builder(this)
+                    .setTitle("Sambung ke PC?")
+                    .setMessage("Ada permintaan menyambungkan HP ini ke " + hosts.joinToString(", ") + " sebagai gamepad.")
+                    .setPositiveButton("Izinkan") { _, _ -> asking = false; net.connect(hosts, port, pin) }
+                    .setNegativeButton("Tolak") { _, _ -> asking = false }
+                    .setOnCancelListener { asking = false }
+                    .show()
+                return
+            }
             prefs.edit().putString("host", hosts[0]).putString("port", port.toString()).apply()
             net.connect(hosts, port, pin)
         } catch (e: Exception) {

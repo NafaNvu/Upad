@@ -16,8 +16,15 @@ jobs:
           python-version: "3.11"
       - name: Install
         run: pip install vgamepad qrcode pyinstaller
+      - name: Unduh adb (platform-tools)
+        shell: pwsh
+        run: |
+          Invoke-WebRequest https://dl.google.com/android/repository/platform-tools-latest-windows.zip -OutFile pt.zip
+          Expand-Archive pt.zip -DestinationPath pt
+          New-Item -ItemType Directory -Force pc/adb | Out-Null
+          Copy-Item pt/platform-tools/adb.exe, pt/platform-tools/AdbWinApi.dll, pt/platform-tools/AdbWinUsbApi.dll pc/adb/
       - name: Build exe
-        run: pyinstaller --onefile --windowed --name NekoPadPC --collect-all vgamepad --add-data "pc/ViGEmBus_Setup_1.22.0.exe;." pc/nekopad_pc.py
+        run: pyinstaller --onefile --windowed --name NekoPadPC --collect-all vgamepad --add-data "pc/ViGEmBus_Setup_1.22.0.exe;." --add-data "pc/adb;adb" pc/nekopad_pc.py
       - uses: actions/upload-artifact@v4
         with:
           name: NekoPadPC-exe
