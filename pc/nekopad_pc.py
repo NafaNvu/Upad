@@ -57,6 +57,27 @@ def local_ips():
     return [i for i in ips if not i.startswith(("127.", "169.254.", "0."))]
 
 
+def pc_id():
+    """ID tetap untuk PC ini, supaya HP bisa mengingat izin 'selalu izinkan'."""
+    base = os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~"), "NekoPad")
+    path = os.path.join(base, "id.txt")
+    try:
+        with open(path) as f:
+            v = f.read().strip()
+        if v:
+            return v
+    except OSError:
+        pass
+    v = secrets.token_hex(8)
+    try:
+        os.makedirs(base, exist_ok=True)
+        with open(path, "w") as f:
+            f.write(v)
+    except OSError:
+        pass
+    return v
+
+
 def resource_path(name):
     base = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
     return os.path.join(base, name)
@@ -164,7 +185,8 @@ class Server:
         self.slots = [Slot() for _ in range(MAX_PLAYERS)]
         self.alloc_lock = threading.Lock()
         self.fails = {}
-        self.phones = {}  # ip -> (nama, waktu terakhir terlihat)
+        self.phones = {}  # ip -> (nama, waktu terakhir terlihat, id perangkat)
+        self.pcid = pc_id()
 
     @staticmethod
     def new_pin():
@@ -207,13 +229,17 @@ class Server:
                 data, addr = u.recvfrom(256)
                 t = data.decode("utf-8", "ignore")
                 if t.startswith("NEKOPAD-PHONE|"):
-                    self.phones[addr[0]] = (t.split("|", 1)[1][:30], time.time())
+                    parts = t.split("|")
+                    name = parts[1][:30] if len(parts) > 1 else "HP"
+                    dev = parts[2][:40] if len(parts) > 2 else ""
+                    self.phones[addr[0]] = (name, time.time(), dev)
             except OSError:
                 time.sleep(0.5)
 
     def request_phone(self, ip):
         """Minta HP menyambung ke PC ini; HP menampilkan konfirmasi."""
-        msg = f"NEKOPAD-CONNECT|{self.pin}|{PORT}|{socket.gethostname()[:30]}".replace("\n", " ")
+        host = socket.gethostname()[:30].replace("|", " ")
+        msg = f"NEKOPAD-CONNECT|{self.pin}|{PORT}|{host}|{self.pcid}"
         u = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         try:
             u.sendto(msg.encode("utf-8"), (ip, PHONE_LISTEN_PORT))
@@ -221,14 +247,17 @@ class Server:
             u.close()
 
     def phone_list(self):
+        """Daftar (ip, nama, nomor_pemain atau 0). Terhubung dikenali dari ID perangkat, bukan IP
+        (HP lewat USB memakai 127.0.0.1)."""
         now = time.time()
-        connected = {s.ip for s in self.slots if s.conn is not None}
+        by_dev = {s.dev: i + 1 for i, s in enumerate(self.slots) if s.conn is not None}
+        by_ip = {s.ip: i + 1 for i, s in enumerate(self.slots) if s.conn is not None}
         out = []
-        for ip, (name, seen) in list(self.phones.items()):
+        for ip, (name, seen, dev) in list(self.phones.items()):
             if now - seen > 7:
                 self.phones.pop(ip, None)
                 continue
-            out.append((ip, name, ip in connected))
+            out.append((ip, name, by_dev.get(dev) or by_ip.get(ip) or 0))
         return sorted(out)
 
     def discovery_loop(self):
@@ -545,6 +574,10 @@ class App:
             self.set_status("Pilih HP dulu di daftar", "#d7b332")
             return
         ip = self.phone_ips[sel[0]]
+        for pip, _n, slotno in self.server.phone_list():
+            if pip == ip and slotno:
+                self.set_status(f"HP ini sudah terhubung (Pemain {slotno}).", "#6cc070")
+                return
         try:
             self.server.request_phone(ip)
             self.set_status(f"Permintaan dikirim ke {ip}. Tap Izinkan di HP.", "#d7b332")
@@ -554,7 +587,7 @@ class App:
     def refresh_phones(self):
         phones = self.server.phone_list()
         ips = [p[0] for p in phones]
-        texts = [f"{n} ({ip})" + ("  [terhubung]" if c else "") for ip, n, c in phones]
+        texts = [f"{n} ({ip})" + (f"  [terhubung: Pemain {c}]" if c else "") for ip, n, c in phones]
         cur = self.phone_box.get(0, "end")
         if tuple(texts) != tuple(cur):
             sel = self.phone_box.curselection()

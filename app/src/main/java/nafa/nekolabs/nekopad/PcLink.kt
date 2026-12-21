@@ -14,7 +14,8 @@ import java.net.InetSocketAddress
 class PcLink(
     private val ctx: Context,
     private val name: String,
-    private val onRequest: (ip: String, pin: String, port: Int, pcName: String) -> Unit
+    private val devId: String,
+    private val onRequest: (ip: String, pin: String, port: Int, pcName: String, pcId: String) -> Unit
 ) {
     @Volatile private var running = false
     private var rx: DatagramSocket? = null
@@ -33,12 +34,12 @@ class PcLink(
                     val p = DatagramPacket(buf, buf.size)
                     s.receive(p)
                     val t = String(p.data, 0, p.length, Charsets.UTF_8)
-                    // NEKOPAD-CONNECT|pin|port|pcname
+                    // NEKOPAD-CONNECT|pin|port|pcname|pcid
                     val parts = t.split("|")
                     if (parts.size >= 4 && parts[0] == "NEKOPAD-CONNECT") {
                         val port = parts[2].toIntOrNull() ?: continue
                         if (parts[1].length != 6) continue
-                        onRequest(p.address.hostAddress ?: continue, parts[1], port, parts[3])
+                        onRequest(p.address.hostAddress ?: continue, parts[1], port, parts[3], if (parts.size > 4) parts[4] else "")
                     }
                 }
             } catch (_: Exception) {
@@ -48,7 +49,7 @@ class PcLink(
             try {
                 DatagramSocket().use { ds ->
                     ds.broadcast = true
-                    val msg = ("NEKOPAD-PHONE|" + name).toByteArray(Charsets.UTF_8)
+                    val msg = ("NEKOPAD-PHONE|" + name + "|" + devId).toByteArray(Charsets.UTF_8)
                     while (running) {
                         for (addr in targets()) {
                             try { ds.send(DatagramPacket(msg, msg.size, addr, ANNOUNCE_PORT)) } catch (_: Exception) {}

@@ -100,8 +100,8 @@ class MainActivity : Activity() {
     private fun startPcLink() {
         if (pcLink != null) return
         val name = (Build.MODEL ?: "HP").take(30).replace("|", " ")
-        pcLink = PcLink(this, name) { ip, pin, port, pcName ->
-            runOnUiThread { askConnect(ip, pin, port, pcName) }
+        pcLink = PcLink(this, name, net.devId) { ip, pin, port, pcName, pcId ->
+            runOnUiThread { askConnect(ip, pin, port, pcName, pcId) }
         }.also { it.start() }
     }
 
@@ -110,16 +110,30 @@ class MainActivity : Activity() {
         pcLink = null
     }
 
-    private fun askConnect(ip: String, pin: String, port: Int, pcName: String) {
+    private fun askConnect(ip: String, pin: String, port: Int, pcName: String, pcId: String) {
+        val trusted = prefs.getStringSet("trusted", emptySet()) ?: emptySet()
+        if (pcId.isNotEmpty() && trusted.contains(pcId)) {
+            net.connect(listOf(ip), port, pin)
+            return
+        }
         if (asking || isFinishing) return
         asking = true
-        AlertDialog.Builder(this)
+        val b = AlertDialog.Builder(this)
             .setTitle("Sambung ke PC?")
             .setMessage("PC \"$pcName\" ($ip) minta menyambungkan HP ini sebagai gamepad.")
             .setPositiveButton("Izinkan") { _, _ -> asking = false; net.connect(listOf(ip), port, pin) }
             .setNegativeButton("Tolak") { _, _ -> asking = false }
             .setOnCancelListener { asking = false }
-            .show()
+        if (pcId.isNotEmpty()) {
+            b.setNeutralButton("Selalu izinkan") { _, _ ->
+                asking = false
+                val set = HashSet(prefs.getStringSet("trusted", emptySet()) ?: emptySet())
+                set.add(pcId)
+                prefs.edit().putStringSet("trusted", set).apply()
+                net.connect(listOf(ip), port, pin)
+            }
+        }
+        b.show()
     }
 
     // ---------- edit layout bebas ----------
