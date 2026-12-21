@@ -3,12 +3,13 @@ NekoPad untuk PC (Windows): terima input dari app NekoPad di HP dan jadikan game
 Buka program, lalu pindai QR yang muncul dari app NekoPad di HP (satu Wi-Fi, atau kabel USB + adb reverse).
 Perlu driver ViGEmBus (program menawarkan pemasangan otomatis jika belum ada).
 """
+import ctypes
 import hmac
 import os
 import queue
 import secrets
 import socket
-import subprocess
+import sys
 import threading
 import time
 import tkinter as tk
@@ -25,6 +26,9 @@ except Exception as e:  # noqa: BLE001
 
 PORT = 26760
 DISCOVERY_PORT = 26761
+CONTROL_PORT = 26762
+MAX_PLAYERS = 4
+INSTALLER = "ViGEmBus_Setup_1.22.0.exe"
 FRAME = 9
 MAX_FAILS = 5
 LOCK_SECONDS = 60
@@ -50,38 +54,75 @@ def local_ips():
     return [i for i in ips if not i.startswith(("127.", "169.254.", "0."))]
 
 
+def resource_path(name):
+    base = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
+    return os.path.join(base, name)
+
+
+def driver_ready():
+    """Coba pasang gamepad virtual sesaat untuk memastikan driver ViGEmBus ada."""
+    if vg is None:
+        return False, "Modul vgamepad gagal dimuat: " + str(VG_ERROR)
+    try:
+        p = vg.VX360Gamepad()
+        del p
+        return True, None
+    except Exception as e:  # noqa: BLE001
+        return False, str(e) or e.__class__.__name__
+
+
+def run_installer():
+    """Jalankan installer ViGEmBus yang ikut di dalam program (minta izin admin)."""
+    path = resource_path(INSTALLER)
+    if not os.path.exists(path):
+        return False
+    r = ctypes.windll.shell32.ShellExecuteW(None, "runas", path, "/passive /norestart", None, 1)
+    return r > 32
+
+
+class Slot:
+    def __init__(self):
+        self.pad = None
+        self.conn = None
+        self.ip = None
+        self.lock = threading.Lock()
+
+
 class Server:
     def __init__(self, events):
         self.events = events
         self.pin = self.new_pin()
-        self.pad = None
-        self.pad_lock = threading.Lock()
+        self.slots = [Slot() for _ in range(MAX_PLAYERS)]
+        self.alloc_lock = threading.Lock()
         self.fails = {}
-        self.current = None
-        self.cur_lock = threading.Lock()
-        self.pad_error = None
-        self.make_pad()
 
     @staticmethod
     def new_pin():
         return f"{secrets.randbelow(10**6):06d}"
 
-    def make_pad(self):
-        if vg is None:
-            self.pad_error = "Modul vgamepad gagal dimuat: " + str(VG_ERROR)
-            return
-        try:
-            self.pad = vg.VX360Gamepad()
-            self.pad_error = None
-        except Exception as e:  # noqa: BLE001
-            self.pad = None
-            self.pad_error = str(e) or e.__class__.__name__
-
     def start(self):
         threading.Thread(target=self.tcp_loop, daemon=True).start()
         threading.Thread(target=self.discovery_loop, daemon=True).start()
+        threading.Thread(target=self.control_loop, daemon=True).start()
 
     # ---- jaringan ----
+    def control_loop(self):
+        """Kalau program dibuka lagi, instance kedua menyuruh jendela ini muncul."""
+        try:
+            c = socket.socket()
+            c.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            c.bind(("127.0.0.1", CONTROL_PORT))
+            c.listen(2)
+        except OSError:
+            return
+        while True:
+            try:
+                conn, _ = c.accept()
+                conn.close()
+                self.events.put(("show", None))
+            except OSError:
+                time.sleep(0.5)
+
     def discovery_loop(self):
         try:
             u = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -103,11 +144,10 @@ class Server:
             srv = socket.socket()
             srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             srv.bind(("0.0.0.0", PORT))
-            srv.listen(4)
+            srv.listen(8)
         except OSError as e:
             self.events.put(("error", f"Port {PORT} tidak bisa dipakai: {e}. Tutup NekoPad lain yang masih jalan."))
             return
-        self.events.put(("status", "Menunggu HP... pindai QR dari app NekoPad"))
         while True:
             try:
                 conn, addr = srv.accept()
@@ -116,45 +156,81 @@ class Server:
             threading.Thread(target=self.handle, args=(conn, addr[0]), daemon=True).start()
 
     def check_pin(self, conn, ip):
+        """Return 'ok' | 'bad' | 'locked' | 'drop'."""
         count, until = self.fails.get(ip, (0, 0.0))
         if count >= MAX_FAILS and time.time() < until:
-            conn.sendall(b"\x02")
-            return False
+            return "locked"
         conn.settimeout(5)
         buf = b""
         while len(buf) < 9:
             chunk = conn.recv(9 - len(buf))
             if not chunk:
-                return False
+                return "drop"
             buf += chunk
         conn.settimeout(None)
         if hmac.compare_digest(buf, b"NP1" + self.pin.encode()):
             self.fails.pop(ip, None)
-            conn.sendall(b"\x01")
-            return True
+            return "ok"
         self.fails[ip] = (count + 1, time.time() + LOCK_SECONDS)
-        conn.sendall(b"\x00")
-        return False
+        return "bad"
 
-    def handle(self, conn, ip):
-        try:
-            conn.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-            if not self.check_pin(conn, ip):
-                self.events.put(("status", f"Ditolak: {ip} (PIN salah / terkunci)"))
-                conn.close()
-                return
-        except OSError:
-            conn.close()
-            return
-        with self.cur_lock:
-            old = self.current
-            self.current = conn
+    def take_slot(self, conn, ip):
+        """Cari slot: HP yang sama (IP sama) memakai slot lamanya, selain itu slot kosong pertama."""
+        with self.alloc_lock:
+            idx = next((i for i, s in enumerate(self.slots) if s.conn is not None and s.ip == ip), None)
+            if idx is None:
+                idx = next((i for i, s in enumerate(self.slots) if s.conn is None), None)
+            if idx is None:
+                return None, "full"
+            slot = self.slots[idx]
+            old = slot.conn
+            with slot.lock:
+                if slot.pad is None:
+                    try:
+                        slot.pad = vg.VX360Gamepad()
+                    except Exception as e:  # noqa: BLE001
+                        return None, "driver:" + (str(e) or e.__class__.__name__)
+            slot.conn = conn
+            slot.ip = ip
         if old is not None:
             try:
                 old.close()
             except OSError:
                 pass
-        self.events.put(("connected", ip))
+        return idx, None
+
+    def handle(self, conn, ip):
+        idx = None
+        try:
+            conn.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+            res = self.check_pin(conn, ip)
+            if res == "locked":
+                conn.sendall(b"\x02")
+            elif res == "bad":
+                conn.sendall(b"\x00")
+                self.events.put(("status", f"Ditolak: {ip} (PIN salah)"))
+            if res != "ok":
+                conn.close()
+                return
+            idx, err = self.take_slot(conn, ip)
+            if idx is None:
+                if err == "full":
+                    conn.sendall(b"\x03")
+                    self.events.put(("status", f"Ditolak: {ip} (4 pemain penuh)"))
+                else:
+                    conn.sendall(b"\x04")
+                    self.events.put(("error", "Gamepad virtual gagal dibuat: " + err))
+                conn.close()
+                return
+            conn.sendall(bytes([1, idx + 1]))
+        except OSError:
+            try:
+                conn.close()
+            except OSError:
+                pass
+            return
+
+        slot = self.slots[idx]
         buf = b""
         try:
             while True:
@@ -164,7 +240,7 @@ class Server:
                 buf += data
                 while len(buf) >= FRAME:
                     frame, buf = buf[:FRAME], buf[FRAME:]
-                    self.apply(frame)
+                    self.apply(slot, frame)
         except OSError:
             pass
         finally:
@@ -172,24 +248,25 @@ class Server:
                 conn.close()
             except OSError:
                 pass
-            with self.cur_lock:
-                mine = self.current is conn
+            with self.alloc_lock:
+                mine = slot.conn is conn
                 if mine:
-                    self.current = None
+                    slot.conn = None
+                    slot.ip = None
             if mine:
-                self.reset_pad()
-                self.events.put(("disconnected", ip))
+                with slot.lock:
+                    pad, slot.pad = slot.pad, None
+                    if pad is not None:
+                        try:
+                            pad.reset()
+                            pad.update()
+                        except Exception:  # noqa: BLE001
+                            pass
+                    del pad
 
-    # ---- gamepad ----
-    def reset_pad(self):
-        with self.pad_lock:
-            if self.pad:
-                self.pad.reset()
-                self.pad.update()
-
-    def apply(self, f):
-        with self.pad_lock:
-            pad = self.pad
+    def apply(self, slot, f):
+        with slot.lock:
+            pad = slot.pad
             if pad is None:
                 return
             B = vg.XUSB_BUTTON
@@ -234,12 +311,11 @@ class Server:
             pad.right_trigger(value=f[8])
             pad.update()
 
-
-def vigem_msi():
-    if vg is None:
-        return None
-    base = os.path.join(os.path.dirname(vg.__file__), "win", "vigem", "install", "x64", "ViGEmBusSetup_x64.msi")
-    return base if os.path.exists(base) else None
+    def slot_text(self):
+        out = []
+        for i, s in enumerate(self.slots):
+            out.append(f"Pemain {i + 1}: " + (f"terhubung ({s.ip})" if s.conn is not None else "kosong"))
+        return out
 
 
 class App:
@@ -250,14 +326,23 @@ class App:
         root.resizable(False, False)
         self.events = queue.Queue()
         self.server = Server(self.events)
+        self.ready = False
+        self.wait_driver_until = 0.0
+        self.next_driver_check = 0.0
+        self.qr_img = None
 
         tk.Label(root, text="NekoPad PC", font=("Segoe UI", 18, "bold"), fg="#e8e8ec", bg="#1b1c1f").pack(pady=(14, 0))
-        tk.Label(root, text="Buka app NekoPad di HP, tap menu lalu \"Pindai QR\"", font=("Segoe UI", 10),
-                 fg="#9a9ca6", bg="#1b1c1f").pack()
+        tk.Label(root, text="Buka app NekoPad di HP, tap menu lalu \"Pindai QR\" (maks 4 HP)",
+                 font=("Segoe UI", 10), fg="#9a9ca6", bg="#1b1c1f").pack()
         self.canvas = tk.Canvas(root, width=300, height=300, bg="white", highlightthickness=0)
         self.canvas.pack(padx=24, pady=12)
         self.info = tk.Label(root, text="", font=("Consolas", 10), fg="#e8e8ec", bg="#1b1c1f", justify="center")
         self.info.pack()
+        self.slot_labels = []
+        for _ in range(MAX_PLAYERS):
+            lb = tk.Label(root, text="", font=("Segoe UI", 10), fg="#e8e8ec", bg="#1b1c1f", anchor="w", width=34)
+            lb.pack()
+            self.slot_labels.append(lb)
         self.status = tk.Label(root, text="", font=("Segoe UI", 10, "bold"), fg="#6cc070", bg="#1b1c1f",
                                wraplength=330, justify="center")
         self.status.pack(pady=8)
@@ -269,7 +354,7 @@ class App:
 
         self.server.start()
         self.refresh_qr()
-        self.check_pad()
+        self.check_driver(first=True)
         self.poll()
 
     def refresh_qr(self):
@@ -281,13 +366,17 @@ class App:
         m = qr.get_matrix()
         n = len(m)
         cell = max(1, 300 // n)
-        off = (300 - cell * n) // 2
+        size = cell * n
+        img = tk.PhotoImage(width=size, height=size)
+        rows = []
+        for rowm in m:
+            line = "{" + " ".join(("#000000" if v else "#ffffff") for v in rowm for _ in range(cell)) + "}"
+            rows.extend([line] * cell)
+        img.put(" ".join(rows))
+        self.qr_img = img
         self.canvas.delete("all")
-        for y, rowm in enumerate(m):
-            for x, v in enumerate(rowm):
-                if v:
-                    self.canvas.create_rectangle(off + x * cell, off + y * cell, off + (x + 1) * cell,
-                                                 off + (y + 1) * cell, fill="black", outline="black")
+        off = (300 - size) // 2
+        self.canvas.create_image(off, off, anchor="nw", image=img)
         self.info.config(text=f"PIN {self.server.pin}   Port {PORT}\nIP: {', '.join(ips) or '(tidak ada jaringan)'}")
 
     def renew(self):
@@ -298,39 +387,72 @@ class App:
     def set_status(self, text, color="#6cc070"):
         self.status.config(text=text, fg=color)
 
-    def check_pad(self):
-        if self.server.pad is None:
-            self.set_status("Gamepad virtual belum siap: pasang driver ViGEmBus dulu (tombol di bawah), "
-                            "lalu buka ulang program.\n" + (self.server.pad_error or ""), "#e0626c")
-        else:
+    def check_driver(self, first=False):
+        ok, err = driver_ready()
+        self.ready = ok
+        if ok:
             self.drv_btn.config(state="disabled")
+            self.set_status("Siap. Menunggu HP... pindai QR dari app NekoPad", "#6cc070")
+            return
+        self.drv_btn.config(state="normal")
+        if first:
+            self.set_status("Driver ViGEmBus belum terpasang.", "#e0626c")
+            if messagebox.askyesno("NekoPad PC", "Driver gamepad virtual (ViGEmBus) belum terpasang.\nPasang sekarang?"):
+                self.install_driver()
+        elif time.time() > self.wait_driver_until:
+            self.set_status("Driver belum terdeteksi: " + (err or ""), "#e0626c")
 
     def install_driver(self):
-        msi = vigem_msi()
-        if not msi:
-            messagebox.showinfo("ViGEmBus", "Installer tidak ditemukan. Unduh manual di:\n" + VIGEM_RELEASES)
-            return
-        subprocess.Popen(["msiexec", "/i", msi])
-        messagebox.showinfo("ViGEmBus", "Selesaikan pemasangan driver, lalu tutup dan buka ulang NekoPad PC.")
+        if run_installer():
+            self.wait_driver_until = time.time() + 240
+            self.next_driver_check = time.time() + 3
+            self.set_status("Memasang driver... selesaikan jendela installer.", "#d7b332")
+        else:
+            messagebox.showinfo("ViGEmBus", "Installer gagal dijalankan (izin admin ditolak?). Coba lagi.")
+
+    def show_window(self):
+        r = self.root
+        r.deiconify()
+        r.state("normal")
+        r.lift()
+        r.attributes("-topmost", True)
+        r.after(400, lambda: r.attributes("-topmost", False))
+        r.focus_force()
 
     def poll(self):
         try:
             while True:
                 kind, val = self.events.get_nowait()
-                if kind == "connected":
-                    self.set_status(f"HP terhubung ({val})", "#6cc070")
-                elif kind == "disconnected":
-                    self.set_status(f"HP terputus ({val}). Menunggu...", "#d7b332")
+                if kind == "show":
+                    self.show_window()
                 elif kind == "error":
                     self.set_status(val, "#e0626c")
-                elif self.server.pad is not None:
-                    self.set_status(val, "#6cc070")
+                elif kind == "status":
+                    self.set_status(val, "#d7b332")
         except queue.Empty:
             pass
+        for lb, t in zip(self.slot_labels, self.server.slot_text()):
+            if lb.cget("text") != t:
+                lb.config(text=t)
+        if not self.ready and time.time() < self.wait_driver_until and time.time() >= self.next_driver_check:
+            self.next_driver_check = time.time() + 3
+            self.check_driver()
         self.root.after(150, self.poll)
 
 
+def notify_existing():
+    try:
+        c = socket.create_connection(("127.0.0.1", CONTROL_PORT), 1)
+        c.sendall(b"SHOW")
+        c.close()
+        return True
+    except OSError:
+        return False
+
+
 def main():
+    if notify_existing():
+        return
     root = tk.Tk()
     App(root)
     root.mainloop()

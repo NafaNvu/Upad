@@ -17,7 +17,7 @@ jobs:
       - name: Install
         run: pip install vgamepad qrcode pyinstaller
       - name: Build exe
-        run: pyinstaller --onefile --windowed --name NekoPadPC --collect-all vgamepad pc/nekopad_pc.py
+        run: pyinstaller --onefile --windowed --name NekoPadPC --collect-all vgamepad --add-data "pc/ViGEmBus_Setup_1.22.0.exe;." pc/nekopad_pc.py
       - uses: actions/upload-artifact@v4
         with:
           name: NekoPadPC-exe

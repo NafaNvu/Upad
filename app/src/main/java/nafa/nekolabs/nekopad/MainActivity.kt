@@ -36,6 +36,7 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        installCrashLogger()
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
         pad = GamepadView(this)
@@ -49,6 +50,39 @@ class MainActivity : Activity() {
         pad.onReport = { r -> hid.send(r); net.send(r) }
         pad.onMenu = { showMenu() }
         refreshStatus()
+        showLastCrash()
+    }
+
+    private fun installCrashLogger() {
+        val prev = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { t, e ->
+            try {
+                val sw = java.io.StringWriter()
+                e.printStackTrace(java.io.PrintWriter(sw))
+                java.io.File(filesDir, "crash.txt").writeText(
+                    "Android " + Build.VERSION.RELEASE + " (" + Build.MODEL + ")\n" + sw.toString().take(6000)
+                )
+            } catch (_: Exception) {
+            }
+            prev?.uncaughtException(t, e)
+        }
+    }
+
+    private fun showLastCrash() {
+        val f = java.io.File(filesDir, "crash.txt")
+        if (!f.exists()) return
+        val txt = try { f.readText() } catch (_: Exception) { return }
+        f.delete()
+        AlertDialog.Builder(this)
+            .setTitle("App sempat crash")
+            .setMessage(txt)
+            .setPositiveButton("Salin") { _, _ ->
+                val cm = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                cm.setPrimaryClip(android.content.ClipData.newPlainText("crash", txt))
+                Toast.makeText(this, "Disalin, kirim ke Claude", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("Tutup", null)
+            .show()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -211,7 +245,7 @@ class MainActivity : Activity() {
                     .initiateScan()
             }
         })
-        root.addView(label("Cara mudah: buka NekoPad PC di komputer, lalu tap Pindai QR (HP dan PC satu Wi-Fi).\nManual: isi IP dan PIN dari layar NekoPad PC. Kabel USB: jalankan adb reverse tcp:26760 tcp:26760, host 127.0.0.1.", 12f))
+        root.addView(label("Cara mudah: buka NekoPad PC di komputer, lalu tap Pindai QR (HP dan PC satu Wi-Fi). Sampai 4 HP bisa nyambung ke 1 PC.\nManual: isi IP dan PIN dari layar NekoPad PC. Kabel USB: jalankan adb reverse tcp:26760 tcp:26760, host 127.0.0.1.", 12f))
         val host = EditText(this).apply {
             hint = "Host / IP PC"
             setText(prefs.getString("host", ""))

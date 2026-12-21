@@ -43,14 +43,20 @@ class NetSender(private val onStatus: (String) -> Unit) {
                     val ans = s.getInputStream().read()
                     if (ans != 1) {
                         s.close()
-                        onStatus(if (ans == 2) "Net: terlalu banyak salah, tunggu 1 menit" else "Net: PIN salah / QR kedaluwarsa, pindai ulang")
+                        onStatus(when (ans) {
+                            2 -> "Net: terlalu banyak salah, tunggu 1 menit"
+                            3 -> "Net: PC penuh (4 pemain sudah terhubung)"
+                            4 -> "Net: driver gamepad di PC belum siap"
+                            else -> "Net: PIN salah / QR kedaluwarsa, pindai ulang"
+                        })
                         return@execute
                     }
+                    val slot = s.getInputStream().read()
                     s.soTimeout = 0
                     socket = s
                     out = o
                     connected = true
-                    onStatus("Net: terhubung ke $host")
+                    onStatus("Net: terhubung ke $host (Pemain $slot)")
                     return@execute
                 } catch (e: Exception) {
                     try { s?.close() } catch (_: Exception) {}
