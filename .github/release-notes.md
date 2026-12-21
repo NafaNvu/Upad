@@ -14,7 +14,7 @@ APK release ditandatangani dengan kunci debug. Kalau mau kunci sendiri, tanda ta
 2. Di app Upad, tap ikon menu di tengah atas, lalu **Pindai QR dari Upad PC**.
 3. Main. Sampai 4 HP bisa tersambung sekaligus.
 
-Tutorial lengkap ada di [README](../README.md).
+Tutorial lengkap ada di [README](https://github.com/NafaNvu/upad#tutorial).
 
 ## Catatan
 

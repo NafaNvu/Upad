@@ -141,7 +141,7 @@ Helper root (`native/nekouinput.c`) dikompilasi dengan Android NDK; lihat `.gith
 
 ## Status
 
-Bluetooth HID, Wi-Fi, USB, dan layout Custom sudah dicoba. Mode Host (tanpa root dan root) masih eksperimental. Laporkan masalah lewat Issues.
+Sambungan HP ke PC lewat Wi-Fi (QR) sudah dicoba bermain di emulator PS2. Bluetooth HID, USB 4 pemain, layout Custom, dan Mode Host (tanpa root dan root) belum teruji luas dan masih eksperimental. Laporkan masalah lewat Issues.
 
 ## English summary
 
