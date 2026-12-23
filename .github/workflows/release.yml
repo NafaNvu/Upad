@@ -49,7 +49,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - run: pip install vgamepad qrcode pyinstaller
+      - run: pip install vgamepad qrcode customtkinter pillow pyinstaller
       - name: Unduh adb (platform-tools)
         shell: pwsh
         run: |
@@ -58,7 +58,7 @@ jobs:
           New-Item -ItemType Directory -Force pc/adb | Out-Null
           Copy-Item pt/platform-tools/adb.exe, pt/platform-tools/AdbWinApi.dll, pt/platform-tools/AdbWinUsbApi.dll pc/adb/
       - name: Build exe
-        run: pyinstaller --onefile --windowed --name UpadPC --collect-all vgamepad --add-data "pc/ViGEmBus_Setup_1.22.0.exe;." --add-data "pc/adb;adb" pc/upad_pc.py
+        run: pyinstaller --onefile --windowed --name UpadPC --collect-all vgamepad --collect-all customtkinter --add-data "pc/ViGEmBus_Setup_1.22.0.exe;." --add-data "pc/adb;adb" pc/upad_pc.py
       - name: Beri nama file
         shell: pwsh
         run: |
