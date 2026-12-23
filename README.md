@@ -86,7 +86,9 @@ Ini cocok untuk game dengan tombol layar. Respons sedikit lebih lambat dibanding
 1. Pilih **Root: gamepad virtual asli (uinput)** dan izinkan permintaan root.
 2. HP controller muncul sebagai gamepad Xbox 360 asli di Android, dikenali semua game dan emulator.
 
-### E. Layout Custom
+### E. Layout Custom dan Tema
+
+**Tema (baru di v1.2):** Menu, **Tema layout**. Pilih gradien bawaan (Neon, Sunset, Mint, Samudra, AMOLED) atau **Pilih gambar sendiri** dari galeri. Atur gelap gambar dan kepekatan tombol, lalu nyalakan *Pakai tema di semua model* kalau mau dipakai juga di PS4/Xbox dan lainnya. Di Upad PC: tab **Pengaturan** untuk mode gelap/terang dan warna aksen.
 
 1. Menu, **Edit layout Custom**.
 2. Toolbar di bawah: **+ Tombol**, **+ D-pad**, **+ Stick kiri/kanan**.

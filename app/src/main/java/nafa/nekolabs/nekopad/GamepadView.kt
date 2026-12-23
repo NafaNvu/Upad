@@ -28,6 +28,18 @@ class El(
 class GamepadView(ctx: Context) : View(ctx) {
 
     var skin: Skin = Skins.all[3]
+    // ---- tema ----
+    var themeOn = false
+    var themeAll = false
+    var themeBitmap: android.graphics.Bitmap? = null
+    var themePreset = 0          // 0 = gambar / polos, 1.. = gradien bawaan
+    var themeDim = 0.35f         // 0..0.9 gelapkan gambar
+    var themeAlpha = 0.85f       // 0.3..1 transparansi tombol
+    private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val bgRect = android.graphics.RectF()
+    private val srcR = android.graphics.Rect()
+    fun themeActive() = themeOn && (skin.arrange == Arrange.CUSTOM || themeAll)
+    fun setTheme() { invalidate() }
         set(v) { field = v; buildLayout(); invalidate() }
     var status: String = ""
         set(v) { field = v; postInvalidate() }
@@ -405,12 +417,13 @@ class GamepadView(ctx: Context) : View(ctx) {
     override fun onDraw(c: Canvas) {
         val s = skin
         val h = height.toFloat()
-        c.drawColor(s.body)
+        val themed = themeActive() && !editMode
+        if (themed) drawThemeBg(c) else c.drawColor(s.body)
 
         val head = if (editMode) "MODE EDIT: seret untuk memindah, tap untuk memilih" else status
         val lines = head.split("\n")
         for (i in lines.indices) {
-            centeredText(c, lines[i], width / 2f, .15f * h + i * .05f * h, .035f * h, mix(s.ink, s.body, .35f))
+            centeredText(c, lines[i], width / 2f, .15f * h + i * .05f * h, .035f * h, if (themed) 0xCCFFFFFF.toInt() else mix(s.ink, s.body, .35f))
         }
 
         if (!editMode) {
@@ -425,6 +438,7 @@ class GamepadView(ctx: Context) : View(ctx) {
             }
         }
 
+        val layer = if (themed) c.saveLayerAlpha(0f, 0f, width.toFloat(), h, (themeAlpha * 255).toInt()) else -1
         if (hasDpad) drawDpad(c, s)
         for (i in 0..1) if (stickOn[i]) drawStick(c, s, i)
 
@@ -454,7 +468,36 @@ class GamepadView(ctx: Context) : View(ctx) {
             }
         }
 
+        if (layer != -1) c.restoreToCount(layer)
         if (editMode) drawEditOverlay(c)
+    }
+
+    private val presets = arrayOf(
+        intArrayOf(),
+        intArrayOf(0xFF0F0C29.toInt(), 0xFF302B63.toInt(), 0xFF24C6DC.toInt()),   // Neon
+        intArrayOf(0xFF42275A.toInt(), 0xFFE96443.toInt(), 0xFFFFB347.toInt()),   // Sunset
+        intArrayOf(0xFF0B3D2E.toInt(), 0xFF1FA67A.toInt(), 0xFFB6F2D6.toInt()),   // Mint
+        intArrayOf(0xFF02111F.toInt(), 0xFF0A4F7A.toInt(), 0xFF3BB6E8.toInt()),   // Samudra
+        intArrayOf(0xFF000000.toInt(), 0xFF000000.toInt()),                       // AMOLED
+    )
+
+    private fun drawThemeBg(c: Canvas) {
+        val w = width.toFloat(); val h = height.toFloat()
+        val bmp = themeBitmap
+        if (themePreset == 0 && bmp != null) {
+            val sc = maxOf(w / bmp.width, h / bmp.height)
+            val sw = w / sc; val sh = h / sc
+            srcR.set(((bmp.width - sw) / 2).toInt(), ((bmp.height - sh) / 2).toInt(),
+                ((bmp.width + sw) / 2).toInt(), ((bmp.height + sh) / 2).toInt())
+            bgRect.set(0f, 0f, w, h)
+            c.drawBitmap(bmp, srcR, bgRect, bgPaint)
+        } else {
+            val cols = presets.getOrNull(themePreset)?.takeIf { it.size >= 2 } ?: intArrayOf(skin.body, skin.body)
+            bgPaint.shader = android.graphics.LinearGradient(0f, 0f, w, h, cols, null, android.graphics.Shader.TileMode.CLAMP)
+            c.drawRect(0f, 0f, w, h, bgPaint)
+            bgPaint.shader = null
+        }
+        if (themeDim > 0f) c.drawColor((themeDim * 255).toInt() shl 24)
     }
 
     private fun drawEditOverlay(c: Canvas) {

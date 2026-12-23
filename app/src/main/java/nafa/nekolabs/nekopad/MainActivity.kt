@@ -10,6 +10,7 @@ import android.os.Build
 import android.os.Bundle
 import android.text.InputType
 import android.view.View
+import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
@@ -38,7 +39,7 @@ class MainActivity : Activity() {
     private var afterPerm: (() -> Unit)? = null
     private lateinit var toolbar: HorizontalScrollView
     private var pcLink: PcLink? = null
-    private var menuDialog: AlertDialog? = null
+    private var menuDialog: android.app.Dialog? = null
     private var asking = false
 
     private val bindNames = arrayOf(
@@ -57,6 +58,7 @@ class MainActivity : Activity() {
         pad.skin = Skins.all[prefs.getInt("skin", 3).coerceIn(0, Skins.all.size - 1)]
         pad.haptics = prefs.getBoolean("haptics", true)
         pad.loadJson(prefs.getString("custom", null))
+        applyTheme()
         val rootFrame = FrameLayout(this)
         rootFrame.addView(pad, FrameLayout.LayoutParams(-1, -1))
         toolbar = buildToolbar()
@@ -294,6 +296,11 @@ class MainActivity : Activity() {
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode == 77) {
+            val u = data?.data
+            if (resultCode == Activity.RESULT_OK && u != null) importImage(u)
+            return
+        }
         val res = IntentIntegrator.parseActivityResult(requestCode, resultCode, data)
         if (res != null) {
             val txt = res.contents
@@ -349,162 +356,222 @@ class MainActivity : Activity() {
             setPadding(0, dp(10), 0, dp(4))
         }
 
+    private fun accent() = Ui.ACCENTS[prefs.getInt("accent", 0).coerceIn(0, Ui.ACCENTS.size - 1)]
+
+    fun applyTheme() {
+        pad.themeOn = prefs.getBoolean("th_on", false)
+        pad.themeAll = prefs.getBoolean("th_all", false)
+        pad.themePreset = prefs.getInt("th_preset", 0)
+        pad.themeDim = prefs.getInt("th_dim", 35) / 100f
+        pad.themeAlpha = prefs.getInt("th_alpha", 85) / 100f
+        val f = java.io.File(filesDir, "bg.jpg")
+        pad.themeBitmap = if (f.exists()) try { android.graphics.BitmapFactory.decodeFile(f.path) } catch (_: Throwable) { null } else null
+        pad.invalidate()
+    }
+
+    private fun importImage(uri: android.net.Uri) {
+        try {
+            val bo = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it, null, bo) }
+            var ss = 1
+            while (bo.outWidth / ss > 2400 || bo.outHeight / ss > 2400) ss *= 2
+            val bmp = contentResolver.openInputStream(uri)?.use {
+                android.graphics.BitmapFactory.decodeStream(it, null, android.graphics.BitmapFactory.Options().apply { inSampleSize = ss })
+            } ?: throw IllegalStateException()
+            java.io.FileOutputStream(java.io.File(filesDir, "bg.jpg")).use { bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, it) }
+            prefs.edit().putBoolean("th_on", true).putInt("th_preset", 0).apply()
+            applyTheme()
+            Toast.makeText(this, "Tema gambar dipasang", Toast.LENGTH_SHORT).show()
+        } catch (e: Throwable) {
+            Toast.makeText(this, "Gambar gagal dibuka", Toast.LENGTH_LONG).show()
+        }
+    }
+
     private fun showMenu() {
+        menuDialog?.dismiss()
+        val ac = accent()
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(12), dp(20), dp(12))
+            setPadding(dp(16), dp(8), dp(16), dp(24))
         }
 
-        // skin
-        root.addView(label("Model stick", 16f, true))
-        val spinner = Spinner(this)
-        spinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, Skins.all.map { it.name })
-        spinner.setSelection(Skins.all.indexOf(pad.skin), false)
-        spinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-            override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, id: Long) {
-                if (Skins.all[pos] !== pad.skin) {
-                    pad.skin = Skins.all[pos]
-                    prefs.edit().putInt("skin", pos).apply()
-                }
+        // ---- tampilan ----
+        val look = Ui.card(this, "🎮  Model stick", ac)
+        val chips = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        fun fillChips() {
+            chips.removeAllViews()
+            Skins.all.forEachIndexed { idx, sk ->
+                chips.addView(Ui.chip(this, sk.name, sk === pad.skin, ac) {
+                    pad.skin = sk
+                    prefs.edit().putInt("skin", idx).apply()
+                    fillChips()
+                })
             }
-            override fun onNothingSelected(p: AdapterView<*>?) {}
         }
-        root.addView(spinner)
+        fillChips()
+        look.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(chips); setPadding(0, dp(8), 0, dp(4)) })
+        look.addView(Ui.toggle(this, "Getar saat tombol ditekan", pad.haptics, ac) { pad.haptics = it; prefs.edit().putBoolean("haptics", it).apply() })
+        look.addView(Ui.pill(this, "✏️  Edit layout Custom (tambah / geser tombol)", ac) { menuDialog?.dismiss(); enterEdit() })
+        root.addView(look)
 
-        val hap = CheckBox(this).apply { text = "Getar saat tombol ditekan"; isChecked = pad.haptics }
-        hap.setOnCheckedChangeListener { _, on -> pad.haptics = on; prefs.edit().putBoolean("haptics", on).apply() }
-        root.addView(hap)
-
-        root.addView(Button(this).apply {
-            text = "Edit layout Custom (tambah / geser tombol)"
-            setOnClickListener { menuDialog?.dismiss(); enterEdit() }
+        // ---- tema ----
+        val th = Ui.card(this, "🎨  Tema layout", 0xFFEC4899.toInt())
+        th.addView(Ui.note(this, "Tema dipakai di layout Custom (atau semua model kalau opsi di bawah dinyalakan)."))
+        th.addView(Ui.toggle(this, "Aktifkan tema", prefs.getBoolean("th_on", false), 0xFFEC4899.toInt()) {
+            prefs.edit().putBoolean("th_on", it).apply(); applyTheme()
         })
-
-        root.addView(Button(this).apply {
-            text = "Mode Host (HP ini menerima dari HP lain)"
-            setOnClickListener { menuDialog?.dismiss(); startActivity(Intent(this@MainActivity, HostActivity::class.java)) }
-        })
-
-        val vis = CheckBox(this).apply { text = "Tampilkan HP ini ke Upad PC (deteksi otomatis)"; isChecked = prefs.getBoolean("visible", true) }
-        vis.setOnCheckedChangeListener { _, on ->
-            prefs.edit().putBoolean("visible", on).apply()
-            if (on) startPcLink() else stopPcLink()
+        val sw = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(6), 0, dp(6)) }
+        val names = listOf("Neon", "Sunset", "Mint", "Samudra", "AMOLED")
+        val cols = intArrayOf(0xFF24C6DC.toInt(), 0xFFE96443.toInt(), 0xFF1FA67A.toInt(), 0xFF0A4F7A.toInt(), 0xFF000000.toInt())
+        names.forEachIndexed { k, n ->
+            sw.addView(Ui.chip(this, n, false, cols[k]) {
+                prefs.edit().putInt("th_preset", k + 1).putBoolean("th_on", true).apply(); applyTheme()
+                Toast.makeText(this, "Tema $n", Toast.LENGTH_SHORT).show()
+            }.apply { background = Ui.round(cols[k], dp(20).toFloat()); setTextColor(android.graphics.Color.WHITE) })
         }
-        root.addView(vis)
-
-        // bluetooth
-        root.addView(label("Bluetooth", 16f, true))
-        root.addView(label("HP jadi gamepad Bluetooth. Aktifkan, buat terlihat, lalu pasangkan dari PC/HP/TV tujuan (cari \"Upad\" atau nama HP ini).", 12f))
-        root.addView(Button(this).apply {
-            text = "1. Aktifkan Bluetooth HID"
-            setOnClickListener { withBtPerms { hid.start() } }
+        th.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(sw) })
+        th.addView(Ui.pill(this, "🖼️  Pilih gambar sendiri", 0xFFEC4899.toInt()) {
+            val i = Intent(Intent.ACTION_GET_CONTENT).apply { type = "image/*"; addCategory(Intent.CATEGORY_OPENABLE) }
+            startActivityForResult(Intent.createChooser(i, "Pilih gambar tema"), 77)
         })
-        root.addView(Button(this).apply {
-            text = "2. Jadikan terlihat (2 menit)"
-            setOnClickListener {
-                withBtPerms {
-                    startActivity(Intent(BluetoothAdapter.ACTION_REQUEST_DISCOVERABLE)
-                        .putExtra(BluetoothAdapter.EXTRA_DISCOVERABLE_DURATION, 120))
-                }
+        th.addView(Ui.slider(this, "Gelapkan gambar", prefs.getInt("th_dim", 35), 90, 0xFFEC4899.toInt()) {
+            prefs.edit().putInt("th_dim", it).apply(); applyTheme()
+        })
+        th.addView(Ui.slider(this, "Kepekatan tombol", prefs.getInt("th_alpha", 85), 100, 0xFFEC4899.toInt()) {
+            val v = it.coerceAtLeast(30)
+            prefs.edit().putInt("th_alpha", v).apply(); applyTheme()
+        })
+        th.addView(Ui.toggle(this, "Pakai tema di semua model", prefs.getBoolean("th_all", false), 0xFFEC4899.toInt()) {
+            prefs.edit().putBoolean("th_all", it).apply(); applyTheme()
+        })
+        th.addView(Ui.ghost(this, "Hapus tema") {
+            prefs.edit().putBoolean("th_on", false).putInt("th_preset", 0).apply()
+            java.io.File(filesDir, "bg.jpg").delete(); applyTheme()
+        })
+        root.addView(th)
+
+        // ---- aksen menu ----
+        val ap = Ui.card(this, "✨  Warna menu", 0xFFA855F7.toInt())
+        val dots = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(8), 0, dp(4)) }
+        Ui.ACCENTS.forEachIndexed { k, col ->
+            dots.addView(View(this).apply {
+                background = Ui.round(col, dp(20).toFloat(), if (k == prefs.getInt("accent", 0)) dp(3) else 0, android.graphics.Color.WHITE)
+                layoutParams = LinearLayout.LayoutParams(dp(40), dp(40)).apply { rightMargin = dp(12) }
+                Ui.pressable(this)
+                setOnClickListener { prefs.edit().putInt("accent", k).apply(); showMenu() }
+            })
+        }
+        ap.addView(dots)
+        root.addView(ap)
+
+        // ---- host / pc link ----
+        val hostCard = Ui.card(this, "🤝  Main bareng", 0xFFF97316.toInt())
+        hostCard.addView(Ui.pill(this, "Mode Host (HP ini menerima dari HP lain)", 0xFFF97316.toInt()) {
+            menuDialog?.dismiss(); startActivity(Intent(this@MainActivity, HostActivity::class.java))
+        })
+        hostCard.addView(Ui.toggle(this, "Tampilkan HP ini ke Upad PC", prefs.getBoolean("visible", true), 0xFFF97316.toInt()) {
+            prefs.edit().putBoolean("visible", it).apply()
+            if (it) startPcLink() else stopPcLink()
+        })
+        root.addView(hostCard)
+
+        // ---- bluetooth ----
+        val btCard = Ui.card(this, "📡  Bluetooth", 0xFF3B82F6.toInt())
+        btCard.addView(Ui.note(this, "HP jadi gamepad Bluetooth. Aktifkan, buat terlihat, lalu pasangkan dari PC/HP/TV tujuan (cari \"Upad\" atau nama HP ini)."))
+        btCard.addView(Ui.pill(this, "1. Aktifkan Bluetooth HID", 0xFF3B82F6.toInt()) { withBtPerms { hid.start() } })
+        btCard.addView(Ui.pill(this, "2. Jadikan terlihat (2 menit)", 0xFF3B82F6.toInt()) {
+            withBtPerms {
+                startActivity(Intent(BluetoothAdapter.ACTION_REQUEST_DISCOVERABLE)
+                    .putExtra(BluetoothAdapter.EXTRA_DISCOVERABLE_DURATION, 120))
             }
         })
-        root.addView(label("Atau sambung ke perangkat yang sudah terpasang:", 12f))
+        btCard.addView(Ui.note(this, "Atau sambung ke perangkat yang sudah terpasang:"))
         val devBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        root.addView(devBox)
-        root.addView(Button(this).apply {
-            text = "Tampilkan perangkat terpasang"
-            setOnClickListener {
-                withBtPerms {
-                    devBox.removeAllViews()
-                    val list = hid.bonded()
-                    if (list.isEmpty()) devBox.addView(label("(tidak ada)", 12f))
-                    for (d in list) {
-                        devBox.addView(Button(this@MainActivity).apply {
-                            text = d.name ?: d.address
-                            setOnClickListener { hid.connect(d) }
-                        })
-                    }
-                }
+        btCard.addView(devBox)
+        btCard.addView(Ui.ghost(this, "Tampilkan perangkat terpasang") {
+            withBtPerms {
+                devBox.removeAllViews()
+                val list = hid.bonded()
+                if (list.isEmpty()) devBox.addView(Ui.note(this, "(tidak ada)"))
+                for (d in list) devBox.addView(Ui.pill(this, d.name ?: d.address, 0xFF3A3A58.toInt()) { hid.connect(d) })
             }
         })
+        root.addView(btCard)
 
-        // wifi / kabel
-        root.addView(label("Wi-Fi / Kabel USB (ke PC)", 16f, true))
-        root.addView(Button(this).apply {
-            text = "Pindai QR dari Upad PC"
-            setOnClickListener {
-                IntentIntegrator(this@MainActivity)
-                    .setDesiredBarcodeFormats(IntentIntegrator.QR_CODE)
-                    .setPrompt("Arahkan ke QR di program Upad PC")
-                    .setBeepEnabled(false)
-                    .setOrientationLocked(false)
-                    .initiateScan()
-            }
+        // ---- wifi / usb ----
+        val wf = Ui.card(this, "📶  Wi-Fi / Kabel USB (ke PC)", 0xFF22C55E.toInt())
+        wf.addView(Ui.pill(this, "📷  Pindai QR dari Upad PC", 0xFF22C55E.toInt()) {
+            IntentIntegrator(this@MainActivity)
+                .setDesiredBarcodeFormats(IntentIntegrator.QR_CODE)
+                .setPrompt("Arahkan ke QR di program Upad PC")
+                .setBeepEnabled(false)
+                .setOrientationLocked(false)
+                .initiateScan()
         })
-        root.addView(label("Cara mudah: buka Upad PC di komputer, lalu pilih HP ini di daftar PC (deteksi otomatis) atau tap Pindai QR (HP dan PC satu Wi-Fi). Sampai 4 HP bisa nyambung ke 1 PC.\nManual: isi IP dan PIN dari layar Upad PC. Kabel USB: jalankan adb reverse tcp:26760 tcp:26760, host 127.0.0.1.", 12f))
-        val host = EditText(this).apply {
-            hint = "Host / IP PC"
-            setText(prefs.getString("host", ""))
-            setSingleLine()
+        wf.addView(Ui.note(this, "Cara mudah: buka Upad PC, lalu pilih HP ini di daftar PC atau pindai QR (satu Wi-Fi). Sampai 4 HP ke 1 PC.\nManual: isi IP dan PIN dari layar Upad PC. Kabel USB: adb reverse tcp:26760 tcp:26760, host 127.0.0.1."))
+        fun field(hint: String) = EditText(this).apply {
+            this.hint = hint; setSingleLine()
+            setTextColor(Ui.TEXT); setHintTextColor(Ui.SUB)
+            background = Ui.round(0xFF2E2E4A.toInt(), dp(12).toFloat())
+            setPadding(dp(14), dp(10), dp(14), dp(10))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) }
         }
-        val port = EditText(this).apply {
-            hint = "Port"
-            inputType = InputType.TYPE_CLASS_NUMBER
-            setText(prefs.getString("port", "26760"))
-            setSingleLine()
-        }
-        val pin = EditText(this).apply {
-            hint = "PIN 6 digit"
+        val host = field("Host / IP PC").apply { setText(prefs.getString("host", "")) }
+        val port = field("Port").apply { inputType = InputType.TYPE_CLASS_NUMBER; setText(prefs.getString("port", "26760")) }
+        val pin = field("PIN 6 digit").apply {
             inputType = InputType.TYPE_CLASS_NUMBER
             filters = arrayOf(android.text.InputFilter.LengthFilter(6))
-            setSingleLine()
         }
         val pcBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        root.addView(Button(this).apply {
-            text = "Cari PC di jaringan Wi-Fi"
-            setOnClickListener {
-                pcBox.removeAllViews()
-                pcBox.addView(label("Mencari...", 12f))
-                net.discover(26761) { list ->
-                    runOnUiThread {
-                        pcBox.removeAllViews()
-                        if (list.isEmpty()) pcBox.addView(label("PC tidak ditemukan. Isi IP manual.", 12f))
-                        for ((ip, name) in list) {
-                            pcBox.addView(Button(this@MainActivity).apply {
-                                text = "$name ($ip)"
-                                setOnClickListener { host.setText(ip) }
-                            })
-                        }
-                    }
+        wf.addView(Ui.ghost(this, "🔍  Cari PC di jaringan Wi-Fi") {
+            pcBox.removeAllViews()
+            pcBox.addView(Ui.note(this, "Mencari..."))
+            net.discover(26761) { list ->
+                runOnUiThread {
+                    pcBox.removeAllViews()
+                    if (list.isEmpty()) pcBox.addView(Ui.note(this, "PC tidak ditemukan. Isi IP manual."))
+                    for ((ip, name) in list) pcBox.addView(Ui.pill(this, "$name ($ip)", 0xFF3A3A58.toInt()) { host.setText(ip) })
                 }
             }
         })
-        root.addView(pcBox)
-        root.addView(host)
-        root.addView(port)
-        root.addView(pin)
-        root.addView(Button(this).apply {
-            text = "Sambung"
-            setOnClickListener {
-                val h = host.text.toString().trim()
-                val p = port.text.toString().trim().toIntOrNull() ?: 26760
-                val code = pin.text.toString().trim()
-                if (h.isEmpty()) { Toast.makeText(this@MainActivity, "Isi host/IP PC", Toast.LENGTH_SHORT).show(); return@setOnClickListener }
-                if (code.length != 6) { Toast.makeText(this@MainActivity, "PIN harus 6 digit", Toast.LENGTH_SHORT).show(); return@setOnClickListener }
-                prefs.edit().putString("host", h).putString("port", p.toString()).apply()
-                net.connect(listOf(h), p, code)
-            }
+        wf.addView(pcBox)
+        wf.addView(host); wf.addView(port); wf.addView(pin)
+        wf.addView(Ui.pill(this, "Sambung", 0xFF22C55E.toInt()) {
+            val h = host.text.toString().trim()
+            val p = port.text.toString().trim().toIntOrNull() ?: 26760
+            val code = pin.text.toString().trim()
+            if (h.isEmpty()) { Toast.makeText(this@MainActivity, "Isi host/IP PC", Toast.LENGTH_SHORT).show(); return@pill }
+            if (code.length != 6) { Toast.makeText(this@MainActivity, "PIN harus 6 digit", Toast.LENGTH_SHORT).show(); return@pill }
+            prefs.edit().putString("host", h).putString("port", p.toString()).apply()
+            net.connect(listOf(h), p, code)
         })
-        root.addView(Button(this).apply {
-            text = "Putuskan"
-            setOnClickListener { net.disconnect() }
+        wf.addView(Ui.ghost(this, "Putuskan") { net.disconnect() })
+        root.addView(wf)
+
+        // ---- bingkai halaman ----
+        val page = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = Ui.pageBg() }
+        val top = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(20), dp(14), dp(12), dp(6))
+        }
+        top.addView(Ui.text(this, "Upad", 24f, true).apply { layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f) })
+        val close = Ui.text(this, "✕", 22f, true, Ui.SUB).apply {
+            setPadding(dp(14), dp(6), dp(14), dp(6)); Ui.pressable(this)
+        }
+        top.addView(close)
+        page.addView(top)
+        page.addView(ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            addView(root)
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
         })
-
-        root.addView(label("Tap ikon ≡ di atas layar untuk membuka menu ini lagi.", 12f))
-
-        menuDialog = AlertDialog.Builder(this)
-            .setView(ScrollView(this).apply { addView(root) })
-            .setPositiveButton("Tutup", null)
-            .show()
+        val d = android.app.Dialog(this, android.R.style.Theme_DeviceDefault_NoActionBar_Fullscreen)
+        d.setContentView(page)
+        d.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Ui.BG1))
+        close.setOnClickListener { d.dismiss() }
+        menuDialog = d
+        d.show()
+        Ui.slideUp(page)
+        Ui.stagger(root)
     }
 }

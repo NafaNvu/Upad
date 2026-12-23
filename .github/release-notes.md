@@ -8,6 +8,12 @@
 
 APK release ditandatangani dengan kunci debug. Kalau mau kunci sendiri, tanda tangani ulang (misalnya dengan MT Manager) dan pakai kunci yang sama di semua HP, supaya update tidak ditolak.
 
+## Baru di v1.2
+
+- Tema gambar sendiri untuk layout Custom (juga gradien bawaan, atur gelap dan transparansi tombol).
+- Menu pengaturan Android baru: kartu berwarna, animasi, pilihan warna.
+- Upad PC dengan tampilan baru: mode gelap/terang, warna aksen, animasi, pengaturan tersimpan.
+
 ## Mulai cepat
 
 1. Pasang APK di HP. Di PC, jalankan `UpadPC.exe` (izinkan di firewall untuk jaringan Private).
