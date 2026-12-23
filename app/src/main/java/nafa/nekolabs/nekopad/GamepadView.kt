@@ -28,6 +28,7 @@ class El(
 class GamepadView(ctx: Context) : View(ctx) {
 
     var skin: Skin = Skins.all[3]
+        set(v) { field = v; buildLayout(); invalidate() }
     // ---- tema ----
     var themeOn = false
     var themeAll = false
@@ -40,7 +41,6 @@ class GamepadView(ctx: Context) : View(ctx) {
     private val srcR = android.graphics.Rect()
     fun themeActive() = themeOn && (skin.arrange == Arrange.CUSTOM || themeAll)
     fun setTheme() { invalidate() }
-        set(v) { field = v; buildLayout(); invalidate() }
     var status: String = ""
         set(v) { field = v; postInvalidate() }
     var haptics = true
